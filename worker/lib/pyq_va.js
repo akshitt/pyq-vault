@@ -57,7 +57,8 @@ export function buildPyqVaPrompt({
   useWebSearch,
   hasImage = false,
   rsiContext = null,
-  levelUpSpec = null
+  levelUpSpec = null,
+  candidateCount = null
 }) {
   const cleanQuery = String(query || '').trim().slice(0, 600);
   const hint = String(paperHint || 'AUTO').trim().toUpperCase().slice(0, 16);
@@ -129,11 +130,19 @@ export function buildPyqVaPrompt({
     if (locked) sections.push(`LOCKED LIKED PILLS (KEEP — DO NOT REPEAT OR PARAPHRASE):\n${locked}`);
     if (weak) sections.push(`WEAK/UNLIKED PILLS TO UPGRADE:\n${weak}`);
     const slotOrder = levelUpSpec.neededSlots.map((s) => `${s.tag}/${s.role}`).join(', ');
+    const targetN = candidateCount && candidateCount > levelUpSpec.neededSlots.length ? candidateCount : levelUpSpec.neededSlots.length;
     sections.push(
-      `OUTPUT: Exactly ${levelUpSpec.neededSlots.length} NDJSON lines replacing ONLY these slots in order: ${slotOrder}. Make every replacement noticeably sharper, more specific, and better sourced than the weak pills.`
+      targetN > levelUpSpec.neededSlots.length
+        ? `OUTPUT: Generate ${targetN} diverse, distinct candidate NDJSON lines covering these needed roles (${slotOrder}) with varied angles, stats, and sources so the best ${levelUpSpec.neededSlots.length} can be selected.`
+        : `OUTPUT: Exactly ${levelUpSpec.neededSlots.length} NDJSON lines replacing ONLY these slots in order: ${slotOrder}. Make every replacement noticeably sharper, more specific, and better sourced than the weak pills.`
     );
   } else {
-    sections.push('OUTPUT: Exactly 6 NDJSON lines (I, I, S, S, W, W) now.');
+    const targetN = candidateCount && candidateCount > 6 ? candidateCount : 6;
+    sections.push(
+      targetN > 6
+        ? `OUTPUT: Generate ${targetN} diverse, distinct candidate NDJSON lines covering INTRO (tag "I", ~3 pills), STAT (tag "S", ~4 pills), and WF (tag "W", ~3 pills) with non-overlapping angles, sources, and vivid [[highlights]] so the top 6 can be selected.`
+        : 'OUTPUT: Exactly 6 NDJSON lines (I, I, S, S, W, W) now.'
+    );
   }
 
   return sections.join('\n\n');

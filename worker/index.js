@@ -32,6 +32,9 @@ const AVAILABLE_MODELS = [
 ];
 
 const DEFAULT_MODEL = 'gemini-helium';
+const DEFAULT_DECISION_MODEL = 'gemini-decision-1';
+const RSI_CANDIDATE_OVERFETCH = 4; // e.g., 6 needed -> generate 10 candidates
+const RSI_FAST_THRESHOLD = 3.8; // pills scoring >= 3.8 (out of 5) stream immediately!
 
 const RATE_LIMITS = {
   gemini: { windowMs: 10 * 60 * 1000, max: 20 },
@@ -228,6 +231,172 @@ async function callGemini(env, model, body, thinkingLevel = null) {
     throw err;
   }
   return { candidate, model: safeModel };
+}
+
+async function callGeminiDecisions(env, input, questions, model = null) {
+  const apiKey = String(env?.GEMINI_API_KEY || '').trim();
+  if (!apiKey) throw new Error('GEMINI_API_KEY missing');
+  const safeModel = String(model || env?.DECISION_MODEL || DEFAULT_DECISION_MODEL).trim();
+  const url = `https://generativelanguage.googleapis.com/v1beta/decisions?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: safeModel, input, questions }),
+    signal: AbortSignal.timeout(8000)
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(redactSecrets(data?.error?.message || `Decisions API ${res.status}`, env));
+  }
+  return { answers: data?.answers || {}, usage: data?.usage || { output_tokens: 0 }, model: safeModel };
+}
+
+async function scoreSinglePillWithRsiDecisions(env, query, pill, rsiContext) {
+  const likedLines = (rsiContext?.likedSamples || []).slice(0, 5)
+    .map((p, i) => `${i + 1}. (${p.tag}) ${p.title}: ${String(p.body || '').slice(0, 140)}`).join('\n');
+  const dislikedLines = (rsiContext?.dislikedSamples || []).slice(0, 4)
+    .map((p, i) => `${i + 1}. (${p.tag}) ${p.title}: ${String(p.body || '').slice(0, 140)}`).join('\n');
+
+  const inputText = [
+    `EXAM QUERY: ${query || 'Uploaded exam question image'}`,
+    rsiContext?.playbookText ? `USER TASTE PLAYBOOK (RSI):\n${String(rsiContext.playbookText).slice(0, 800)}` : '',
+    likedLines ? `USER LIKED EXAMPLES:\n${likedLines}` : '',
+    dislikedLines ? `USER DISLIKED EXAMPLES (AVOID):\n${dislikedLines}` : '',
+    `CANDIDATE PILL:\n(${pill.tag}/${pill.role}) ${pill.title}${pill.source ? ` [${pill.source}]` : ''}: ${pill.body}`
+  ].filter(Boolean).join('\n\n');
+
+  const rubricScale = {
+    '1': 'Weak, generic, or matches disliked patterns.',
+    '2': 'Below average, somewhat plain or vague.',
+    '3': 'Solid exam-ready pill.',
+    '4': 'Strong, crisp, well-anchored, topper-grade.',
+    '5': 'Exceptional, juicy highlights, strongly matches user likes & playbook.'
+  };
+
+  const questions = {
+    taste: {
+      type: 'score',
+      instructions: "Rate how strongly this candidate pill matches the user's liked examples and RSI taste playbook (penalize disliked patterns and generic fluff).",
+      criteria: rubricScale
+    },
+    anchor: {
+      type: 'noul',
+      instructions: 'Does this pill cite a concrete, verifiable anchor (statistic, Article, SC verdict, committee, Budget/Survey metric, or named case study)?'
+    },
+    hl: {
+      type: 'score',
+      instructions: 'Rate the [[double bracket]] highlight phrases from 1 (mundane/generic words) to 5 (sharp, memorable, examiner-magnet phrases).',
+      criteria: rubricScale
+    }
+  };
+
+  const { answers } = await callGeminiDecisions(env, inputText, questions);
+  const taste = Number(answers?.taste?.score ?? 3);
+  const anchorProb = Number(answers?.anchor?.noul ?? 0.5);
+  const hl = Number(answers?.hl?.score ?? 3);
+  return Number((taste * 0.55 + hl * 0.25 + (anchorProb * 5) * 0.20).toFixed(3));
+}
+
+function selectBalancedTopPills(scoredCandidates, neededSlots) {
+  const remaining = [...scoredCandidates].sort((a, b) => b.rsiScore - a.rsiScore);
+  const used = new Set();
+  const selected = [];
+  // First pass: pick highest-scoring candidate matching each requested tag/role
+  for (const slotSpec of neededSlots) {
+    const idx = remaining.findIndex((c) => !used.has(c._cid) && c.tag === slotSpec.tag);
+    if (idx !== -1) {
+      const picked = remaining[idx];
+      used.add(picked._cid);
+      selected.push({ ...picked, slot_idx: slotSpec.slot, tag: slotSpec.tag, role: slotSpec.role });
+    }
+  }
+  // Second pass: backfill any unmatched slots with highest remaining scores
+  if (selected.length < neededSlots.length) {
+    const filledSlots = new Set(selected.map((p) => p.slot_idx));
+    for (const slotSpec of neededSlots) {
+      if (filledSlots.has(slotSpec.slot)) continue;
+      const fallback = remaining.find((c) => !used.has(c._cid));
+      if (!fallback) break;
+      used.add(fallback._cid);
+      selected.push({ ...fallback, slot_idx: slotSpec.slot, tag: slotSpec.tag, role: slotSpec.role });
+    }
+  }
+  return selected.sort((a, b) => a.slot_idx - b.slot_idx).map(({ _cid, ...rest }) => rest);
+}
+
+async function rankCandidatesWithRsiDecisions(env, query, candidates, neededSlots, rsiContext) {
+  if (!Array.isArray(candidates) || candidates.length === 0) return { pills: [], ranked: false };
+  if (candidates.length <= neededSlots.length) {
+    return {
+      pills: neededSlots.map((slotSpec, i) => ({ ...candidates[i], slot_idx: slotSpec.slot, tag: slotSpec.tag, role: slotSpec.role })),
+      ranked: false
+    };
+  }
+  try {
+    const likedLines = (rsiContext?.likedSamples || []).slice(0, 6)
+      .map((p, i) => `${i + 1}. (${p.tag}) ${p.title}: ${String(p.body || '').slice(0, 140)}`).join('\n');
+    const dislikedLines = (rsiContext?.dislikedSamples || []).slice(0, 5)
+      .map((p, i) => `${i + 1}. (${p.tag}) ${p.title}: ${String(p.body || '').slice(0, 140)}`).join('\n');
+    const candLines = candidates
+      .map((c, i) => `[C${i}] (${c.tag}/${c.role}) ${c.title}${c.source ? ` [${c.source}]` : ''}: ${c.body}`)
+      .join('\n');
+
+    const inputText = [
+      `EXAM QUERY: ${query || 'Uploaded exam question image'}`,
+      rsiContext?.playbookText ? `USER TASTE PLAYBOOK (RSI):\n${String(rsiContext.playbookText).slice(0, 900)}` : '',
+      likedLines ? `USER LIKED EXAMPLES:\n${likedLines}` : '',
+      dislikedLines ? `USER DISLIKED EXAMPLES (AVOID):\n${dislikedLines}` : '',
+      `CANDIDATE PILLS TO RATE:\n${candLines}`
+    ].filter(Boolean).join('\n\n');
+
+    const rubricScale = {
+      '1': 'Weak, generic, or matches disliked patterns.',
+      '2': 'Below average, somewhat plain or vague.',
+      '3': 'Solid exam-ready pill.',
+      '4': 'Strong, crisp, well-anchored, topper-grade.',
+      '5': 'Exceptional, juicy highlights, strongly matches user likes & playbook.'
+    };
+
+    const questions = {};
+    candidates.forEach((_, i) => {
+      questions[`c${i}_taste`] = {
+        type: 'score',
+        instructions: `Rate candidate [C${i}] from 1 to 5 on how strongly it matches the user's liked examples and RSI taste playbook (penalize disliked patterns and generic fluff).`,
+        criteria: rubricScale
+      };
+      questions[`c${i}_anchor`] = {
+        type: 'noul',
+        instructions: `Does candidate [C${i}] cite a concrete, verifiable anchor (statistic, Article, SC verdict, committee, Budget/Survey metric, or named case study)?`
+      };
+      questions[`c${i}_hl`] = {
+        type: 'score',
+        instructions: `Rate the [[double bracket]] highlight phrases inside [C${i}] from 1 (mundane/generic words) to 5 (sharp, memorable, examiner-magnet phrases).`,
+        criteria: rubricScale
+      };
+    });
+
+    const { answers, model } = await callGeminiDecisions(env, inputText, questions);
+    const scored = candidates.map((c, i) => {
+      const taste = Number(answers?.[`c${i}_taste`]?.score ?? 3);
+      const anchorProb = Number(answers?.[`c${i}_anchor`]?.noul ?? 0.5);
+      const hl = Number(answers?.[`c${i}_hl`]?.score ?? 3);
+      const rsiScore = Number((taste * 0.55 + hl * 0.25 + (anchorProb * 5) * 0.20).toFixed(3));
+      return { ...c, _cid: i, rsiScore };
+    });
+    const winners = selectBalancedTopPills(scored, neededSlots);
+    return { pills: winners, ranked: true, decisionModel: model, evaluatedCount: candidates.length };
+  } catch {
+    // Graceful fallback: take first neededSlots.length candidates without breaking generation
+    return {
+      pills: neededSlots.map((slotSpec, i) => ({
+        ...candidates[i],
+        slot_idx: slotSpec.slot,
+        tag: slotSpec.tag,
+        role: slotSpec.role
+      })),
+      ranked: false
+    };
+  }
 }
 
 export default {
@@ -451,6 +620,10 @@ export default {
           : 'gemini-helium';
 
         const levelUpSpec = isLevelUpRun ? { neededSlots, lockedPills, weakPills } : null;
+        const useRsiRank = body?.useRsiRank !== false;
+        const candidateCount = useRsiRank
+          ? Math.min(12, neededSlots.length + RSI_CANDIDATE_OVERFETCH)
+          : neededSlots.length;
         const userPrompt = buildPyqVaPrompt({
           query,
           paperHint: scope,
@@ -459,7 +632,8 @@ export default {
           useWebSearch,
           hasImage,
           rsiContext,
-          levelUpSpec
+          levelUpSpec,
+          candidateCount
         });
 
         const parts = img
@@ -470,8 +644,8 @@ export default {
           systemInstruction: { parts: [{ text: buildSystemInstruction(rsiContext?.playbookText || '') }] },
           contents: [{ role: 'user', parts }],
           generationConfig: {
-            temperature: isLevelUpRun ? 0.42 : 0.3,
-            maxOutputTokens: neededSlots.length <= 3 ? 1600 : 2400,
+            temperature: isLevelUpRun ? 0.48 : 0.38,
+            maxOutputTokens: candidateCount > 6 ? 3200 : (neededSlots.length <= 3 ? 1800 : 2400),
             thinkingConfig: { thinkingLevel }
           },
           ...(useWebSearch ? { tools: [{ google_search: {} }] } : {})
@@ -524,9 +698,59 @@ export default {
             const reader = upstream.body.getReader();
             let sseBuf = '';
             let textBuf = '';
-            const newPills = [];
+            let candidateCountSeen = 0;
+            let emittedCount = 0;
+            let fastEmittedCount = 0;
+            let decisionsUsed = false;
+            const remainingSlots = [...neededSlots];
+            const emittedPills = [];
+            const reservePool = [];
+            const pendingScorers = [];
             let citations = [];
             let searchQueries = [];
+
+            const tryClaimSlot = (pillTag) => {
+              let idx = remainingSlots.findIndex((s) => s.tag === pillTag);
+              if (idx === -1) return null;
+              return remainingSlots.splice(idx, 1)[0];
+            };
+
+            const emitPill = (pill, slotSpec, isFast = false) => {
+              const fullPill = { ...pill, slot_idx: slotSpec.slot, tag: slotSpec.tag, role: slotSpec.role };
+              emittedPills.push(fullPill);
+              send({ type: 'pill', slotIdx: slotSpec.slot, index: emittedCount, pill: fullPill });
+              emittedCount += 1;
+              if (isFast) fastEmittedCount += 1;
+            };
+
+            const scheduleScore = (pillObj) => {
+              const task = (async () => {
+                if (!useRsiRank) {
+                  const slot = tryClaimSlot(pillObj.tag) || remainingSlots.shift();
+                  if (slot) emitPill({ ...pillObj, rsiScore: null }, slot, true);
+                  return;
+                }
+                let score = null;
+                try {
+                  score = await scoreSinglePillWithRsiDecisions(env, query, pillObj, rsiContext);
+                  decisionsUsed = true;
+                } catch {
+                  score = null;
+                }
+                const scored = { ...pillObj, rsiScore: score };
+                // Fast-path: immediately stream high-scoring pills matching an open slot!
+                if (score !== null && score >= RSI_FAST_THRESHOLD && remainingSlots.length > 0) {
+                  const slot = tryClaimSlot(scored.tag);
+                  if (slot) {
+                    emitPill(scored, slot, true);
+                    return;
+                  }
+                }
+                // Otherwise hold in reserve pool until all candidates finish
+                reservePool.push(scored);
+              })();
+              pendingScorers.push(task);
+            };
 
             const flushCompleteLines = (final = false) => {
               const lines = textBuf.split(/\r?\n/);
@@ -536,19 +760,17 @@ export default {
                 if (!t || !t.startsWith('{') || !t.endsWith('}')) continue;
                 try {
                   const obj = JSON.parse(t);
-                  const targetSlot = neededSlots[newPills.length];
-                  if (!targetSlot) continue;
-                  const norm = normalizeSinglePill(obj, targetSlot.slot, targetSlot);
+                  if (candidateCountSeen >= candidateCount) continue;
+                  const fallbackSlot = neededSlots[candidateCountSeen % neededSlots.length];
+                  const norm = normalizeSinglePill(obj, fallbackSlot.slot, null);
                   if (norm) {
-                    const fullPill = {
+                    candidateCountSeen += 1;
+                    scheduleScore({
                       id: makePillId(),
-                      slot_idx: targetSlot.slot,
                       version: nextVersion,
                       status: 'neutral',
                       ...norm
-                    };
-                    newPills.push(fullPill);
-                    send({ type: 'pill', slotIdx: targetSlot.slot, index: newPills.length - 1, pill: fullPill });
+                    });
                   }
                 } catch { /* wait for valid JSON line */ }
               }
@@ -589,11 +811,28 @@ export default {
                 }
               }
               flushCompleteLines(true);
+              await Promise.allSettled(pendingScorers);
 
-              if (newPills.length === 0) {
+              if (candidateCountSeen === 0) {
                 send({ type: 'error', error: 'Gemini did not return valid pills. Please retry.' });
               } else {
-                // Persist text pills in D1 in background (0ms added latency; zero image data saved)
+                // Fill any remaining unfilled slots with the highest-scoring pills from reservePool
+                if (remainingSlots.length > 0 && reservePool.length > 0) {
+                  const rankedReserve = reservePool.map((p, i) => ({
+                    ...p,
+                    _cid: i,
+                    rsiScore: p.rsiScore === null ? 0 : p.rsiScore
+                  }));
+                  const backfill = selectBalancedTopPills(rankedReserve, remainingSlots);
+                  backfill.forEach((fullPill) => {
+                    emittedPills.push(fullPill);
+                    send({ type: 'pill', slotIdx: fullPill.slot_idx, index: emittedCount, pill: fullPill });
+                    emittedCount += 1;
+                  });
+                }
+
+                // Persist winning emitted pills in D1 in background (0ms added latency; zero image data saved)
+                const newPills = emittedPills.sort((a, b) => a.slot_idx - b.slot_idx);
                 const persistDisplayQuery = query || (newPills[0]?.title ? `Image: ${newPills[0].title}` : 'Image Upgrade');
                 const persistNormQuery = normQuery || normalizeQuery(persistDisplayQuery, scope);
                 if (env?.PYQ_DB && persistNormQuery) {
@@ -617,6 +856,9 @@ export default {
                   version: nextVersion,
                   query: persistDisplayQuery,
                   count: lockedPills.length + newPills.length,
+                  rsiRanked: decisionsUsed,
+                  fastStreamed: fastEmittedCount,
+                  evaluatedCandidates: candidateCountSeen,
                   citations,
                   searchQueries,
                   generatedAt: new Date().toISOString()
