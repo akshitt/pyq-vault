@@ -1,0 +1,14 @@
+# PYQ Vault — Master GS-Wise Info Banks Index
+
+**Format:** Anchored UTF-8 Markdown (`.md`) — LLM-native, zero-dependency, low-token, grep-friendly, and directly parseable by Python/JS for question-wise VA tagging.
+**Last Verified:** 24 December 2026 | **Target Vault:** `Mains_PYQ_Vault_2018_2026.html` (1,199 Mains PYQs: UPSC 2018–2026 + UPPSC 2021–2025).
+
+## File Inventory & Anchor Map
+
+| File | Scope | Anchor Range | Key Primary Reports & Committees Included |
+| :--- | :--- | :--- | :--- |
+| `GS1_Info_Bank.md` | Culture, History, Society & Geography | `[GS1-S01]` – `[GS1-S04]` | UNESCO WHS (45) & ICH (17), ASI/CCRT, NFHS-6 (2023–24), UNDP HDR 2026, WEF Gender Gap 2026, PLFS 2025, NCRB 2024, ES 2025–26 Urbanization, ISFR 2023, CGWB 2025, IPCC AR6, NCMM 2025; Committees: Xaxa, Sachar, Justice Verma, HPEC Ahluwalia, Mihir Shah, Gadgil, Kasturirangan |
+| `GS2_Info_Bank.md` | Polity, Governance, Social Justice & IR | `[GS2-S01]` – `[GS2-S18]` | Integrated 15-report Polity VA Compendium (Constitution up to 107th Amend Dec 2026, Sarkaria, Punchhi, NCRWC, 16th FC 2026–31, 2nd ARC 1/4/6/10/12 & Sevottam 2025, Law Comm 244/255, Kovind ONOE, MoPR–IIPA 2024, NITI @75) + SDG India Index 2023–24, National MPI, ASER 2024, NEP 2020, MEA/BRICS+/BIMSTEC/MAHASAGAR, PRS 17th–18th LS, SC Pres. Ref. 2025; Extra Committees: Dinesh Goswami, Indrajit Gupta, Prakash Singh, Malimath, Bezbaruah |
+| `GS3_Info_Bank.md` | Economy, Agri, Sci-Tech, Env, DM & Security | `[GS3-S01]` – `[GS3-S09]` | Economic Survey 2025–26, Union Budget 2026–27, RBI FSR/UPI/Forex, MoFPI (PMKSY/PLISFPI/PMFME), WIPO GII 2025/26, IndiaAI, NQM, ANRF, DPDP Rules 2025, ISRO 2025–26, ISFR 2023, Ramsar 103 Sites (Oct 2026), NCAP, NDCs (55% non-fossil), Sendai, PM 10-Point DRR, NCRB 2024 Cybercrime; Committees: N.K. Singh, Kelkar, Urjit Patel, Bibek Debroy, Nachiket Mor, P.J. Nayak, Raghuram Rajan, Swaminathan, Shanta Kumar, Dalwai, Ramesh Chand, B.N. Srikrishna, T.S.R. Subramanian, Shailesh Nayak, Kargil Review, Naresh Chandra, Madhukar Gupta, Shekatkar |
+| `GS4_Info_Bank.md` | Ethics, Integrity & Aptitude | `[GS4-S01]` – `[GS4-S03]` | Nolan 7 Principles, Santhanam, P.C. Hota, Surinder Nath, Alagh, Gorwala, 2nd ARC 4th Report (cross-ref), Mission Karmayogi (2026), Naresh Chandra & Uday Kotak Corporate Governance, UNCAC, PC (Amend.) Act 2018, Whistle Blowers Act 2014 / PIDPI + 11 Thinkers Quote–Concept Matrix + 9 Verified Civil Servant & Corporate Exemplars |
+| `UP_State_Info_Bank.md` | UPPSC Mains GS-5 & GS-6 | `[UP-S01]` – `[UP-S04]` | UP Economic Survey 2025–26, UP Budget 2026–27 (PRS), Ganga Expressway (Apr 2026), Noida/Jewar Airport (Mar 2026), UPDIC (6 nodes), ODOP & 84 GI Tags (Dec 2026), NFHS-6 UP Factsheet, SDG Index UP (67, Front Runner), MoPR–IIPA UP (#5), Flagship UP Schemes, ISFR 2023 UP (9.96%), 14 Ramsar Sites (Oct 2026), 4 Tiger Reserves, Jatayu Centre, UP Police & Indo-Nepal Border |
