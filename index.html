@@ -1316,28 +1316,16 @@
       </div>
       <button id="gearBtn" class="gear-btn" type="button" aria-label="Settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></button>
       <div id="settingsPopover" class="popover">
-        <button id="themeToggleRow" class="pop-row">
-          <span class="pop-left">&#9790; Theme</span>
+        <button id="themeToggleRow" class="pop-row" type="button">
+          <span class="pop-left" style="display:inline-flex;align-items:center;gap:8px;"><span id="themeIconWrap" style="display:inline-flex;align-items:center;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></span>Theme</span>
           <span id="themeBadge" class="pop-pill">Light</span>
         </button>
-        <button id="exportBtn" class="pop-row">
-          <span class="pop-left">&#8681; Backup progress.json</span>
-          <span class="pop-pill">&#8595;</span>
-        </button>
-        <button id="importBtn" class="pop-row">
-          <span class="pop-left">&#8679; Import progress.json</span>
-          <span class="pop-pill">&#8593;</span>
-        </button>
         <button id="installAppRow" class="pop-row hidden-row" type="button">
-          <span class="pop-left" style="display:inline-flex;align-items:center;gap:6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 20h14"/></svg>Install App</span>
+          <span class="pop-left" style="display:inline-flex;align-items:center;gap:8px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 20h14"/></svg>Install App</span>
           <span class="pop-pill">Add</span>
         </button>
-        <button id="exportRsiBtn" class="pop-row">
-          <span class="pop-left">&#8681; Export RSI dataset.json</span>
-          <span class="pop-pill">&#8595;</span>
-        </button>
-        <button id="shortcutsRow" class="pop-row">
-          <span class="pop-left">&#10067; Shortcuts</span>
+        <button id="shortcutsRow" class="pop-row" type="button">
+          <span class="pop-left" style="display:inline-flex;align-items:center;gap:8px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Shortcuts</span>
           <span class="pop-pill">View</span>
         </button>
         <div class="pop-foot">
@@ -1465,13 +1453,12 @@
   </div>
 </div>
 
-<input id="importFile" type="file" accept="application/json" style="display:none;" />
 <div id="toast" class="toast"></div>
 <div id="iosInstallModal" class="ios-install-backdrop" role="dialog" aria-modal="true" aria-labelledby="iosInstallTitle">
   <div class="ios-install-card">
     <div class="ios-install-head">
       <h3 id="iosInstallTitle">Install PYQ Vault</h3>
-      <button id="iosInstallClose" class="ios-install-close" type="button" aria-label="Close">×</button>
+      <button id="iosInstallClose" class="ios-install-close" type="button" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
     <p>Tap the <strong>Share</strong> icon in Safari, then choose <strong>Add to Home Screen</strong>.</p>
     <p class="muted">Runs fully online with no cached vault data on your device.</p>
@@ -1480,7 +1467,7 @@
 <div id="swUpdateToast" class="sw-update-toast" role="status" aria-live="polite">
   <span>Update ready</span>
   <button id="swUpdateReloadBtn" class="sw-update-btn" type="button">Reload</button>
-  <button id="swUpdateDismissBtn" class="sw-update-dismiss" type="button" aria-label="Dismiss">×</button>
+  <button id="swUpdateDismissBtn" class="sw-update-dismiss" type="button" aria-label="Dismiss"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
 </div>
 
 <script>
@@ -1779,6 +1766,8 @@ function applyTheme() {
   document.documentElement.setAttribute("data-theme", state.theme);
   const badge = document.getElementById("themeBadge");
   if (badge) badge.textContent = state.theme === "light" ? "Light" : "Dark";
+  const iconWrap = document.getElementById("themeIconWrap");
+  if (iconWrap) iconWrap.innerHTML = state.theme === "dark" ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>' : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
   const tc = document.getElementById("themeColorMeta");
   if (tc) tc.setAttribute("content", state.theme === "dark" ? "#0b1f1a" : "#faf9f7");
 }
@@ -2178,7 +2167,7 @@ function renderListView(root) {
           </div>
           <div class="q-card-actions">
             <button class="q-va-btn" data-va-toggle="${q.id}" title="Show/Hide Value Added">VA</button>
-            <button class="q-note-btn ${noteTxt ? 'has-note' : ''}" data-note-toggle="${q.id}">${noteTxt ? 'Note ✓' : '+ Note'}</button>
+            <button class="q-note-btn ${noteTxt ? 'has-note' : ''}" data-note-toggle="${q.id}">${noteTxt ? '<span style="display:inline-flex;align-items:center;gap:4px;">Note <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>' : '+ Note'}</button>
           </div>
         </div>
         <div class="q-text">${esc(q.q)}</div>
@@ -2338,7 +2327,7 @@ function renderListView(root) {
       const btn = root.querySelector(`[data-note-toggle="${qid}"]`);
       if (btn) {
         btn.classList.toggle("has-note", Boolean(val));
-        btn.textContent = val ? "Note ✓" : "+ Note";
+        btn.innerHTML = val ? '<span style="display:inline-flex;align-items:center;gap:4px;">Note <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>' : "+ Note";
       }
     });
   });
@@ -2397,40 +2386,6 @@ function init() {
     state.theme = state.theme === "light" ? "dark" : "light";
     applyTheme();
     saveState();
-  });
-
-  document.getElementById("exportBtn").addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify({ attempted: state.attempted, notes: state.notes, aiSets: getSavedAiSets() }, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = "mains_pyq_vault_progress.json"; a.click();
-    URL.revokeObjectURL(url);
-    pop.classList.remove("open");
-    showToast("Exported progress backup");
-  });
-
-  document.getElementById("importBtn").addEventListener("click", () => {
-    pop.classList.remove("open");
-    document.getElementById("importFile").click();
-  });
-
-  document.getElementById("importFile").addEventListener("change", (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const d = JSON.parse(reader.result);
-        if (d.attempted) state.attempted = Object.assign(state.attempted, d.attempted);
-        if (d.notes) state.notes = Object.assign(state.notes, d.notes);
-        if (Array.isArray(d.aiSets)) mergeSavedAiSets(d.aiSets);
-        saveState();
-        render();
-        showToast("Imported progress backup");
-      } catch (err) { showToast("Invalid JSON file"); }
-    };
-    reader.readAsText(file);
-    e.target.value = "";
   });
 
   const modal = document.getElementById("shortcutsModal");
@@ -3327,7 +3282,6 @@ function bindGeminiUi() {
   const infoBtn = document.getElementById("gmInfoBtn");
   const infoBox = document.getElementById("gmInfoBox");
   const webToggle = document.getElementById("gmWebToggle");
-  const exportRsiBtn = document.getElementById("exportRsiBtn");
 
   openBtn.addEventListener("click", () => openGeminiModal());
   closeBtn.addEventListener("click", closeGeminiModal);
@@ -3385,14 +3339,6 @@ function bindGeminiUi() {
       searchZone.classList.remove("drag-over");
       const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (file && file.type.startsWith("image/")) attachImageFile(file);
-    });
-  }
-
-  if (exportRsiBtn) {
-    exportRsiBtn.addEventListener("click", () => {
-      const pop = document.getElementById("settingsPopover");
-      if (pop) pop.classList.remove("open");
-      window.open(`${GEMINI_API_BASE}/api/pyq/rsi/export`, "_blank", "noopener");
     });
   }
 
