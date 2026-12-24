@@ -6,13 +6,13 @@
 <meta name="theme-color" content="#faf9f7" id="themeColorMeta">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="PYQ Vault">
-<meta name="description" content="UPSC & UPPSC Mains PYQ Vault (2018–2026) with offline Info Banks and Gemini VA Pill Generator.">
+<meta name="description" content="Online UPSC &amp; UPPSC Mains PYQ Vault (2018–2026) with Info Banks and Gemini VA Pill Generator.">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./favicon.ico?v=4" sizes="any">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=4">
-<link rel="apple-touch-icon" href="./apple-touch-icon.png?v=4">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=4">
 <title>Mains PYQ Vault — UPSC &amp; UPPSC (2018–2026)</title>
 <style>
   :root {
@@ -1244,6 +1244,47 @@
     width: min(280px, calc(100vw - 24px));
   }
 
+  .sw-update-toast {
+    position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%) translateY(16px); z-index: 1200;
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 8px 10px 8px 14px; border-radius: 999px;
+    background: var(--surface, #fff); color: var(--ink, #1f2429);
+    border: 1px solid var(--border-strong, rgba(0,0,0,0.16));
+    box-shadow: 0 12px 30px rgba(0,0,0,0.22);
+    font-size: 13px; font-weight: 500;
+    opacity: 0; pointer-events: none; transition: opacity 0.18s ease, transform 0.18s ease;
+  }
+  .sw-update-toast.open { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+  .sw-update-btn {
+    border: none; border-radius: 999px; padding: 5px 12px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    background: var(--ink, #1f2429); color: var(--bg, #faf9f7);
+  }
+  .sw-update-dismiss {
+    border: none; background: transparent; color: var(--muted, #666);
+    cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 6px; border-radius: 999px;
+  }
+  .ios-install-backdrop {
+    position: fixed; inset: 0; z-index: 1250;
+    display: none; align-items: center; justify-content: center;
+    padding: 16px; background: rgba(10, 14, 18, 0.52); backdrop-filter: blur(4px);
+  }
+  .ios-install-backdrop.open { display: flex; }
+  .ios-install-card {
+    width: min(400px, 100%); border-radius: 14px; padding: 16px 18px;
+    background: var(--surface, #fff); color: var(--ink, #1f2429);
+    border: 1px solid var(--border-strong, rgba(0,0,0,0.15));
+    box-shadow: 0 18px 42px rgba(0,0,0,0.28);
+  }
+  .ios-install-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .ios-install-head h3 { margin: 0; font-size: 15px; }
+  .ios-install-close {
+    border: none; background: transparent; color: var(--muted, #666);
+    font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 8px;
+  }
+  .ios-install-card p { margin: 0 0 8px; font-size: 13.5px; line-height: 1.5; }
+  .ios-install-card p.muted { margin: 0; font-size: 12.5px; color: var(--muted, #666); }
 </style>
 </head>
 <body>
@@ -1287,8 +1328,8 @@
           <span class="pop-left">&#8679; Import progress.json</span>
           <span class="pop-pill">&#8593;</span>
         </button>
-        <button id="installAppRow" class="pop-row hidden-row">
-          <span class="pop-left">&#8681; Install App</span>
+        <button id="installAppRow" class="pop-row hidden-row" type="button">
+          <span class="pop-left" style="display:inline-flex;align-items:center;gap:6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 20h14"/></svg>Install App</span>
           <span class="pop-pill">Add</span>
         </button>
         <button id="exportRsiBtn" class="pop-row">
@@ -1426,6 +1467,21 @@
 
 <input id="importFile" type="file" accept="application/json" style="display:none;" />
 <div id="toast" class="toast"></div>
+<div id="iosInstallModal" class="ios-install-backdrop" role="dialog" aria-modal="true" aria-labelledby="iosInstallTitle">
+  <div class="ios-install-card">
+    <div class="ios-install-head">
+      <h3 id="iosInstallTitle">Install PYQ Vault</h3>
+      <button id="iosInstallClose" class="ios-install-close" type="button" aria-label="Close">×</button>
+    </div>
+    <p>Tap the <strong>Share</strong> icon in Safari, then choose <strong>Add to Home Screen</strong>.</p>
+    <p class="muted">Runs fully online with no cached vault data on your device.</p>
+  </div>
+</div>
+<div id="swUpdateToast" class="sw-update-toast" role="status" aria-live="polite">
+  <span>Update ready</span>
+  <button id="swUpdateReloadBtn" class="sw-update-btn" type="button">Reload</button>
+  <button id="swUpdateDismissBtn" class="sw-update-dismiss" type="button" aria-label="Dismiss">×</button>
+</div>
 
 <script>
 /* ==========================================================================
@@ -3418,19 +3474,66 @@ function initPwaAndDevice() {
   window.addEventListener("resize", onResize, { passive: true });
   window.addEventListener("orientationchange", onResize, { passive: true });
 
-  // Register offline-first Service Worker (HTTP/HTTPS only)
+  // Handle #search manifest shortcut
+  if (location.hash === "#search") {
+    setTimeout(() => {
+      const inp = document.getElementById("searchInput");
+      if (inp) inp.focus();
+      history.replaceState(null, "", location.pathname + location.search);
+    }, 250);
+  }
+
+  // Online-only Service Worker + Update ready toast (purges legacy caches on activate)
+  const updateToast = document.getElementById("swUpdateToast");
+  const reloadBtn = document.getElementById("swUpdateReloadBtn");
+  const dismissBtn = document.getElementById("swUpdateDismissBtn");
+  let waitingWorker = null;
+  let refreshing = false;
+
+  const showUpdateToast = (worker) => {
+    waitingWorker = worker;
+    if (updateToast) updateToast.classList.add("open");
+  };
+  if (dismissBtn) dismissBtn.addEventListener("click", () => updateToast && updateToast.classList.remove("open"));
+  if (reloadBtn) reloadBtn.addEventListener("click", () => {
+    if (waitingWorker) waitingWorker.postMessage({ type: "SKIP_WAITING" });
+    else location.reload();
+  });
+
   if ("serviceWorker" in navigator && /^https?:$/i.test(location.protocol)) {
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (refreshing) return;
+      refreshing = true;
+      location.reload();
+    });
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
+      navigator.serviceWorker.register("./sw.js").then((reg) => {
+        if (reg.waiting && navigator.serviceWorker.controller) showUpdateToast(reg.waiting);
+        reg.addEventListener("updatefound", () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener("statechange", () => {
+            if (nw.state === "installed" && navigator.serviceWorker.controller) showUpdateToast(nw);
+          });
+        });
+      }).catch(() => {});
     });
   }
 
   // Install App row inside Settings gear menu
   const installRow = document.getElementById("installAppRow");
+  const iosModal = document.getElementById("iosInstallModal");
+  const iosClose = document.getElementById("iosInstallClose");
   const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") && !window.MSStream;
-  if (installRow && isIos && !isStandaloneMode()) {
+  const isIosSafari = isIos && /Safari/i.test(navigator.userAgent || "") && !/CriOS|FxiOS|EdgiOS/i.test(navigator.userAgent || "");
+  if (installRow && isIosSafari && !isStandaloneMode()) {
     installRow.classList.remove("hidden-row");
   }
+
+  const hideIos = () => { if (iosModal) iosModal.classList.remove("open"); };
+  if (iosClose) iosClose.addEventListener("click", hideIos);
+  if (iosModal) iosModal.addEventListener("click", (e) => { if (e.target === iosModal) hideIos(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideIos(); });
 
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
@@ -3457,8 +3560,8 @@ function initPwaAndDevice() {
           installRow.classList.add("hidden-row");
         }
         deferredInstallPrompt = null;
-      } else if (isIos) {
-        showToast("Tap Share → Add to Home Screen");
+      } else if (isIosSafari && iosModal) {
+        iosModal.classList.add("open");
       }
     });
   }

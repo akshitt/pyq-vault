@@ -1,11 +1,12 @@
 {
+  "id": "/pyq-vault/",
   "name": "Mains PYQ Vault — UPSC & UPPSC",
   "short_name": "PYQ Vault",
-  "description": "UPSC & UPPSC Mains PYQ Vault (2018–2026) with offline Info Banks and Gemini VA Pill Generator.",
+  "description": "Online UPSC & UPPSC Mains PYQ Vault (2018–2026) with Info Banks and Gemini VA Pill Generator.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "background_color": "#0e2d24",
   "theme_color": "#0e2d24",
   "categories": ["education", "productivity"],
@@ -27,6 +28,38 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Browse PYQs",
+      "short_name": "PYQs",
+      "description": "Open the UPSC & UPPSC Mains PYQ browser",
+      "url": "./",
+      "icons": [{ "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Search Bank",
+      "short_name": "Search",
+      "description": "Jump straight to searching PYQs",
+      "url": "./#search",
+      "icons": [{ "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "./screenshots/wide.png",
+      "sizes": "1280x800",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "PYQ Vault desktop view"
+    },
+    {
+      "src": "./screenshots/narrow.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "PYQ Vault mobile view"
     }
   ]
 }
