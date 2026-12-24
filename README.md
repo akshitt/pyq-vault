@@ -16,13 +16,12 @@ Cloud-only single-page Mains PYQ browser & Gemini VA Pill generator (vanilla HTM
   - `mains_pyq_vault_v1`: `{ attempted, notes, theme }`
   - `mains_pyq_vault_ai_v1`: array of saved 10-pill Gemini VA sets (max 60; included in Backup/Import JSON).
 
-## Gemini VA API Integration
-- **Endpoints:** `POST /api/pyq/va-pills-stream` (NDJSON live streaming), `POST /api/pyq/va-pills` (batch fallback), and `GET /api/pyq/config` on `https://cinespace-proxy.cinespace.workers.dev` (same Worker secret `GEMINI_API_KEY` as CineSpace).
-- **Model:** `gemini-helium` with `thinkingLevel: "low"` (`Helium · Low`).
-- **Output:** **6 distinct VA pills** streamed one-by-one (`2×I` Intro, `2×S` Stat, `2×W` Way Forward) with a single clean yellow source pill (e.g., `16th FC`, no bracketed `[GS2-S05]` anchors or clutter).
-- **Caching:** preloads `Info_Banks/*.md` on popup open; caches repeat queries in `mains_pyq_vault_ai_cache_v1` (Regenerate bypasses cache).
-- **Permanent Instructions:** enforced server-side in `akshitt/CineSpace/worker/lib/pyq_va.js` (`PYQ_VA_SYSTEM_INSTRUCTION`).
-- **Web Verify toggle:** off by default; when enabled, sends `useWebSearch: true` to attach Google Search grounding.
+## Gemini VA API, 3-Layer RSI & Ephemeral Images
+- **Full RSI design doc (for LLM coders):** see [RSI_ARCHITECTURE.md](./RSI_ARCHITECTURE.md) and live inspect endpoint `GET https://cinespace-proxy.cinespace.workers.dev/api/pyq/rsi/inspect`.
+- **Storage:** Cloudflare D1 (`pyq-vault-rsi`, SQLite + FTS5) bound as `PYQ_DB` on `cinespace-proxy`; exact repeats return instantaneously with preserved `liked` pills and `vN` version badge.
+- **Endpoints:** `POST /api/pyq/va-pills-stream` (NDJSON live streaming, `auto|levelup|fresh`, optional ephemeral `imageBase64`), `POST /api/pyq/va-pills` (batch fallback), `POST /api/pyq/feedback`, `POST /api/pyq/session-close`, `GET /api/pyq/rsi/inspect`, `GET /api/pyq/rsi/export`, `GET /api/pyq/config`.
+- **Model:** `gemini-helium` (`Low` default, `Med` toggle inside popup).
+- **Feedback & UX:** minimal Like heart icon per card (closing popup marks unliked neutral pills `disliked` after `>=2s` dwell or `>=1` like), circular **Level Up** button locks liked pills and regenerates only unliked slots, and optional screenshot/image attach/paste/drop (compressed client-side, never saved).
 
 ## Run, Verify & Deploy
 - **Cloud app:** `https://akshitt.github.io/pyq-vault/`
