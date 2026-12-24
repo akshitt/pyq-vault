@@ -3,11 +3,11 @@
 Invisible, compounding **3-layer Recursive Self-Improvement (RSI)** engine for UPSC/UPPSC Mains Value-Addition pills (`2 Intro · 2 Stat · 2 WF`), plus ephemeral screenshot/image input. Designed so any LLM coder can audit, debug, or evolve the loop straight from GitHub.
 
 ## Live Audit & Storage
-- **Worker repo:** `akshitt/CineSpace` (`worker/index.js`, `worker/lib/pyq_va.js`, `worker/lib/pyq_rsi_db.js`, `worker/migrations/0001_pyq_rsi.sql`)
+- **Worker repo:** `akshitt/pyq-vault` (`worker/index.js`, `worker/wrangler.toml`, `worker/lib/pyq_va.js`, `worker/lib/pyq_rsi_db.js`, `worker/migrations/0001_pyq_rsi.sql`)
 - **Frontend repo:** `akshitt/pyq-vault` (`index.html`)
 - **Cloudflare D1 DB:** `pyq-vault-rsi` (binding `PYQ_DB`)
-- **Live Inspect Endpoint:** `GET https://cinespace-proxy.cinespace.workers.dev/api/pyq/rsi/inspect`
-- **Full Dataset Export:** `GET https://cinespace-proxy.cinespace.workers.dev/api/pyq/rsi/export`
+- **Live Inspect Endpoint:** `GET https://pyq-vault-proxy.cinespace.workers.dev/api/pyq/rsi/inspect`
+- **Full Dataset Export:** `GET https://pyq-vault-proxy.cinespace.workers.dev/api/pyq/rsi/export`
 
 ## Dataflow
 ```mermaid
