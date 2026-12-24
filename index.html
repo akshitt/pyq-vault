@@ -651,6 +651,14 @@
   .gm-title-wrap { min-width: 0; }
   .gm-title-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   .gm-title { font-size: 0.94rem; font-weight: 760; letter-spacing: -0.015em; }
+  .gm-think-wrap {
+    display: inline-flex; flex-direction: column; align-items: center; gap: 1px;
+  }
+  .gm-think-lbl {
+    font-size: 0.56rem; font-weight: 600; letter-spacing: 0.04em;
+    color: var(--text-dim); opacity: 0.8; line-height: 1; text-transform: lowercase;
+    user-select: none;
+  }
   .gm-think-seg {
     display: inline-flex; align-items: center;
     background: var(--surface-2); border: 1px solid var(--border);
@@ -1281,14 +1289,16 @@
         </div>
         <div class="gm-title-wrap">
           <div class="gm-title-row">
-            <span id="gmModalTitle" class="gm-title">Gemini VA Generator</span>
-            <div class="gm-think-seg" id="gmThinkSeg" role="group" aria-label="Helium thinking depth">
-              <button type="button" class="gm-think-btn active" data-think="low" aria-pressed="true">Low</button>
-              <button type="button" class="gm-think-btn" data-think="medium" aria-pressed="false">Med</button>
+            <span id="gmModalTitle" class="gm-title">Points Generator</span>
+            <div class="gm-think-wrap">
+              <span class="gm-think-lbl">thinking</span>
+              <div class="gm-think-seg" id="gmThinkSeg" role="group" aria-label="Helium thinking depth">
+                <button type="button" class="gm-think-btn active" data-think="low" aria-pressed="true">Low</button>
+                <button type="button" class="gm-think-btn" data-think="medium" aria-pressed="false">Med</button>
+              </div>
             </div>
             <span id="gmVerBadge" class="gm-ver-badge"></span>
           </div>
-          <div class="gm-sub">Scours Info Banks &amp; 4,796 VA pills → generates 6 crisp Mains pills</div>
         </div>
       </div>
       <div class="gm-head-actions">
