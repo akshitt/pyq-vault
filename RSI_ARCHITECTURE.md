@@ -47,7 +47,10 @@ flowchart LR
 5. **Background Taste Playbook Distillation (`distillTastePlaybook`):**
    - Triggered inside `ctx.waitUntil()` whenever `total_likes >= 5` and `(total_likes - likes_at_last_distill) >= 5`.
    - Compares up to 18 recent `liked` vs 18 recent `disliked` pills on `gemini-helium` (`thinkingLevel: "medium"`) and outputs **6–8 imperative bullet rules** (≤150 words) appended dynamically via `buildSystemInstruction(playbookText)`.
-6. **Ephemeral Multimodal Image Flow:**
+6. **Dataset-Weighted Decisions API Ranking (`gemini-decision-1`):**
+   - Overfetches `needed + 4` candidates (capped at 12) during `/api/pyq/va-pills-stream` and scores each pill as its NDJSON line finishes; pills scoring `>= 3.8/5` stream immediately while lower candidates wait in a slot-balanced reserve pool.
+   - When dataset refs exist (`Info_Banks` excerpts, D1 `memoryPills`, or `existingPills` curated sources), **50%** of the score weights dataset membership & fidelity (`dataset_fit` score `0.35` + `dataset_match` noul `0.15`), followed by `taste` (`0.25`), `hl` (`0.15`), and `anchor` (`0.10`). Without dataset refs, it falls back to `taste` (`0.50`) + `hl` (`0.25`) + `anchor` (`0.25`).
+7. **Ephemeral Multimodal Image Flow:**
    - Client compresses attached/pasted/dropped images via `<canvas>` (max `1400px`, JPEG `0.82`) strictly in JS memory (never written to `localStorage`).
    - Worker forwards `inline_data` directly to Gemini (`streamGenerateContent?alt=sse`) and **never stores image bytes or URLs** in D1, logs, or GitHub.
    - Generated text pills are persisted under the user's text query (or `Image: <pill 1 title>` if text was blank).

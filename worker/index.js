@@ -35,6 +35,18 @@ const DEFAULT_MODEL = 'gemini-helium';
 const DEFAULT_DECISION_MODEL = 'gemini-decision-1';
 const RSI_CANDIDATE_OVERFETCH = 4; // e.g., 6 needed -> generate 10 candidates
 const RSI_FAST_THRESHOLD = 3.8; // pills scoring >= 3.8 (out of 5) stream immediately!
+const RSI_DECISION_WEIGHTS_DATASET = {
+  datasetFit: 0.35,   // 1-5 rubric: fidelity to Info Bank excerpts / Memory Bank / dataset committees & quotes
+  datasetMatch: 0.15, // noul (0-1 -> 0-5): explicit source/anchor belongs to our dataset
+  taste: 0.25,        // 1-5 rubric: liked exemplars & RSI Taste Playbook
+  hl: 0.15,           // 1-5 rubric: [[highlight]] phrase sharpness
+  anchor: 0.10        // noul (0-1 -> 0-5): concrete verifiable anchor
+}; // Total weight on dataset membership & fidelity = 0.50 (50%)
+const RSI_DECISION_WEIGHTS_FALLBACK = {
+  taste: 0.50,
+  hl: 0.25,
+  anchor: 0.25
+};
 
 const RATE_LIMITS = {
   gemini: { windowMs: 10 * 60 * 1000, max: 20 },
@@ -251,50 +263,158 @@ async function callGeminiDecisions(env, input, questions, model = null) {
   return { answers: data?.answers || {}, usage: data?.usage || { output_tokens: 0 }, model: safeModel };
 }
 
-async function scoreSinglePillWithRsiDecisions(env, query, pill, rsiContext) {
-  const likedLines = (rsiContext?.likedSamples || []).slice(0, 5)
-    .map((p, i) => `${i + 1}. (${p.tag}) ${p.title}: ${String(p.body || '').slice(0, 140)}`).join('\n');
-  const dislikedLines = (rsiContext?.dislikedSamples || []).slice(0, 4)
-    .map((p, i) => `${i + 1}. (${p.tag}) ${p.title}: ${String(p.body || '').slice(0, 140)}`).join('\n');
+function buildDatasetContext(infoBankExcerpts, existingPills, rsiContext) {
+  const refs = Array.isArray(infoBankExcerpts)
+    ? infoBankExcerpts.slice(0, 4).map((ex, i) => {
+        const heading = String(ex?.heading || '').trim().slice(0, 100);
+        const text = String(ex?.text || '').trim().slice(0, 1200);
+        if (!heading && !text) return '';
+        return `[R${i + 1}] ${heading}\n${text}`.trim();
+      }).filter(Boolean)
+    : [];
 
-  const inputText = [
-    `EXAM QUERY: ${query || 'Uploaded exam question image'}`,
-    rsiContext?.playbookText ? `USER TASTE PLAYBOOK (RSI):\n${String(rsiContext.playbookText).slice(0, 800)}` : '',
-    likedLines ? `USER LIKED EXAMPLES:\n${likedLines}` : '',
-    dislikedLines ? `USER DISLIKED EXAMPLES (AVOID):\n${dislikedLines}` : '',
-    `CANDIDATE PILL:\n(${pill.tag}/${pill.role}) ${pill.title}${pill.source ? ` [${pill.source}]` : ''}: ${pill.body}`
-  ].filter(Boolean).join('\n\n');
+  const memLines = Array.isArray(rsiContext?.memoryPills)
+    ? rsiContext.memoryPills.slice(0, 4).map((p, i) =>
+        `${i + 1}. (${p.tag}/${p.role}) ${p.title}${p.source ? ` [${p.source}]` : ''}: ${String(p.body || '').slice(0, 180)}`
+      )
+    : [];
 
-  const rubricScale = {
+  const seenSources = new Set();
+  const vaSources = [];
+  if (Array.isArray(existingPills)) {
+    for (const p of existingPills) {
+      const src = String(p?.source || '').replace(/\s*\[(?:GS\d|UP)-S\d+\]/gi, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (!src) continue;
+      const key = src.toLowerCase();
+      if (seenSources.has(key)) continue;
+      seenSources.add(key);
+      vaSources.push(src);
+      if (vaSources.length >= 12) break;
+    }
+  }
+
+  const sections = [];
+  if (refs.length) {
+    sections.push(`OUR DATASET — INFO BANK EXCERPTS (HIGHEST PRIORITY):\n${refs.join('\n\n')}`);
+  }
+  if (memLines.length) {
+    sections.push(`OUR DATASET — MEMORY BANK (PRIOR VERIFIED PILLS):\n${memLines.join('\n')}`);
+  }
+  if (vaSources.length) {
+    sections.push(`OUR DATASET — CURATED VA BANK SOURCES:\n${vaSources.join('; ')}`);
+  }
+
+  return {
+    hasDatasetRefs: sections.length > 0,
+    refCount: refs.length,
+    memoryCount: memLines.length,
+    vaSourceCount: vaSources.length,
+    text: sections.join('\n\n')
+  };
+}
+
+function getLikedExamples(rsiContext, limit = 5) {
+  const list = rsiContext?.likedFewShots || rsiContext?.likedSamples || [];
+  return Array.isArray(list) ? list.slice(0, limit) : [];
+}
+
+function buildRsiDecisionQuestions(prefix, label, hasDatasetRefs) {
+  const tasteScale = {
     '1': 'Weak, generic, or matches disliked patterns.',
     '2': 'Below average, somewhat plain or vague.',
     '3': 'Solid exam-ready pill.',
     '4': 'Strong, crisp, well-anchored, topper-grade.',
     '5': 'Exceptional, juicy highlights, strongly matches user likes & playbook.'
   };
-
-  const questions = {
-    taste: {
-      type: 'score',
-      instructions: "Rate how strongly this candidate pill matches the user's liked examples and RSI taste playbook (penalize disliked patterns and generic fluff).",
-      criteria: rubricScale
-    },
-    anchor: {
-      type: 'noul',
-      instructions: 'Does this pill cite a concrete, verifiable anchor (statistic, Article, SC verdict, committee, Budget/Survey metric, or named case study)?'
-    },
-    hl: {
-      type: 'score',
-      instructions: 'Rate the [[double bracket]] highlight phrases from 1 (mundane/generic words) to 5 (sharp, memorable, examiner-magnet phrases).',
-      criteria: rubricScale
-    }
+  const datasetScale = {
+    '1': 'Ignores our dataset completely; generic/unsourced or cites unrelated outside sources despite matching dataset material.',
+    '2': 'Weak/tangential link to our dataset; relies mostly on outside or generic material.',
+    '3': 'Partial alignment (standard constitutional/institutional source not specifically highlighted in our dataset).',
+    '4': 'Clear dataset alignment — cites a committee, report, verdict, thinker quote, metric, or source (incl. standard abbreviations) present in OUR DATASET.',
+    '5': 'Direct, faithful dataset match — draws a specific quote, committee recommendation, figure, exemplar, or anchor directly from our Info Bank excerpts or Memory Bank.'
   };
 
+  const questions = {};
+  if (hasDatasetRefs) {
+    questions[`${prefix}dataset_fit`] = {
+      type: 'score',
+      instructions: `Rate how faithfully ${label} draws its source, committee, report, thinker quote, statistic, or exemplar from OUR DATASET (Info Bank excerpts, Memory Bank pills, or curated VA Bank sources, recognizing standard abbreviations like 2nd ARC, 16th FC, NCRWC, ES 2025-26).`,
+      criteria: datasetScale
+    };
+    questions[`${prefix}dataset_match`] = {
+      type: 'noul',
+      instructions: `Does ${label}'s primary source, committee recommendation, quote, figure, or named anchor actually belong to OUR DATASET (Info Bank excerpts, Memory Bank pills, or curated VA Bank sources)?`
+    };
+  }
+  questions[`${prefix}taste`] = {
+    type: 'score',
+    instructions: `Rate ${label} from 1 to 5 on how strongly it matches the user's liked examples and RSI taste playbook (penalize disliked patterns and generic fluff).`,
+    criteria: tasteScale
+  };
+  questions[`${prefix}anchor`] = {
+    type: 'noul',
+    instructions: `Does ${label} cite a concrete, verifiable anchor (statistic, Article, SC verdict, committee, Budget/Survey metric, or named case study)?`
+  };
+  questions[`${prefix}hl`] = {
+    type: 'score',
+    instructions: `Rate the [[double bracket]] highlight phrases in ${label} from 1 (mundane/generic words) to 5 (sharp, memorable, examiner-magnet phrases).`,
+    criteria: tasteScale
+  };
+  return questions;
+}
+
+function computeWeightedRsiScore(answers, prefix, hasDatasetRefs) {
+  const taste = Number(answers?.[`${prefix}taste`]?.score ?? 3);
+  const anchorProb = Number(answers?.[`${prefix}anchor`]?.noul ?? 0.5);
+  const hl = Number(answers?.[`${prefix}hl`]?.score ?? 3);
+
+  if (hasDatasetRefs) {
+    const datasetFit = Number(answers?.[`${prefix}dataset_fit`]?.score ?? 3);
+    const datasetProb = Number(answers?.[`${prefix}dataset_match`]?.noul ?? 0.5);
+    const w = RSI_DECISION_WEIGHTS_DATASET;
+    const rsiScore = Number((
+      datasetFit * w.datasetFit +
+      (datasetProb * 5) * w.datasetMatch +
+      taste * w.taste +
+      hl * w.hl +
+      (anchorProb * 5) * w.anchor
+    ).toFixed(3));
+    return {
+      rsiScore,
+      datasetFit,
+      datasetProb: Number(datasetProb.toFixed(3)),
+      inDataset: datasetProb >= 0.5 || datasetFit >= 4
+    };
+  }
+
+  const w = RSI_DECISION_WEIGHTS_FALLBACK;
+  const rsiScore = Number((
+    taste * w.taste +
+    hl * w.hl +
+    (anchorProb * 5) * w.anchor
+  ).toFixed(3));
+  return { rsiScore, datasetFit: null, datasetProb: null, inDataset: null };
+}
+
+async function scoreSinglePillWithRsiDecisions(env, query, pill, rsiContext, datasetCtx = null) {
+  const likedLines = getLikedExamples(rsiContext, 5)
+    .map((p, i) => `${i + 1}. (${p.tag}) ${p.title}: ${String(p.body || '').slice(0, 140)}`).join('\n');
+  const dislikedLines = (rsiContext?.dislikedSamples || []).slice(0, 4)
+    .map((p, i) => `${i + 1}. (${p.tag}) ${p.title}: ${String(p.body || '').slice(0, 140)}`).join('\n');
+  const hasDatasetRefs = Boolean(datasetCtx?.hasDatasetRefs);
+
+  const inputText = [
+    `EXAM QUERY: ${query || 'Uploaded exam question image'}`,
+    hasDatasetRefs ? datasetCtx.text : '',
+    rsiContext?.playbookText ? `USER TASTE PLAYBOOK (RSI):\n${String(rsiContext.playbookText).slice(0, 800)}` : '',
+    likedLines ? `USER LIKED EXAMPLES:\n${likedLines}` : '',
+    dislikedLines ? `USER DISLIKED EXAMPLES (AVOID):\n${dislikedLines}` : '',
+    `CANDIDATE PILL:\n(${pill.tag}/${pill.role}) ${pill.title}${pill.source ? ` [${pill.source}]` : ''}: ${pill.body}`
+  ].filter(Boolean).join('\n\n');
+
+  const questions = buildRsiDecisionQuestions('', 'this candidate pill', hasDatasetRefs);
   const { answers } = await callGeminiDecisions(env, inputText, questions);
-  const taste = Number(answers?.taste?.score ?? 3);
-  const anchorProb = Number(answers?.anchor?.noul ?? 0.5);
-  const hl = Number(answers?.hl?.score ?? 3);
-  return Number((taste * 0.55 + hl * 0.25 + (anchorProb * 5) * 0.20).toFixed(3));
+  return computeWeightedRsiScore(answers, '', hasDatasetRefs);
 }
 
 function selectBalancedTopPills(scoredCandidates, neededSlots) {
@@ -324,7 +444,7 @@ function selectBalancedTopPills(scoredCandidates, neededSlots) {
   return selected.sort((a, b) => a.slot_idx - b.slot_idx).map(({ _cid, ...rest }) => rest);
 }
 
-async function rankCandidatesWithRsiDecisions(env, query, candidates, neededSlots, rsiContext) {
+async function rankCandidatesWithRsiDecisions(env, query, candidates, neededSlots, rsiContext, datasetCtx = null) {
   if (!Array.isArray(candidates) || candidates.length === 0) return { pills: [], ranked: false };
   if (candidates.length <= neededSlots.length) {
     return {
@@ -333,58 +453,37 @@ async function rankCandidatesWithRsiDecisions(env, query, candidates, neededSlot
     };
   }
   try {
-    const likedLines = (rsiContext?.likedSamples || []).slice(0, 6)
+    const likedLines = getLikedExamples(rsiContext, 6)
       .map((p, i) => `${i + 1}. (${p.tag}) ${p.title}: ${String(p.body || '').slice(0, 140)}`).join('\n');
     const dislikedLines = (rsiContext?.dislikedSamples || []).slice(0, 5)
       .map((p, i) => `${i + 1}. (${p.tag}) ${p.title}: ${String(p.body || '').slice(0, 140)}`).join('\n');
     const candLines = candidates
       .map((c, i) => `[C${i}] (${c.tag}/${c.role}) ${c.title}${c.source ? ` [${c.source}]` : ''}: ${c.body}`)
       .join('\n');
+    const hasDatasetRefs = Boolean(datasetCtx?.hasDatasetRefs);
 
     const inputText = [
       `EXAM QUERY: ${query || 'Uploaded exam question image'}`,
+      hasDatasetRefs ? datasetCtx.text : '',
       rsiContext?.playbookText ? `USER TASTE PLAYBOOK (RSI):\n${String(rsiContext.playbookText).slice(0, 900)}` : '',
       likedLines ? `USER LIKED EXAMPLES:\n${likedLines}` : '',
       dislikedLines ? `USER DISLIKED EXAMPLES (AVOID):\n${dislikedLines}` : '',
       `CANDIDATE PILLS TO RATE:\n${candLines}`
     ].filter(Boolean).join('\n\n');
 
-    const rubricScale = {
-      '1': 'Weak, generic, or matches disliked patterns.',
-      '2': 'Below average, somewhat plain or vague.',
-      '3': 'Solid exam-ready pill.',
-      '4': 'Strong, crisp, well-anchored, topper-grade.',
-      '5': 'Exceptional, juicy highlights, strongly matches user likes & playbook.'
-    };
-
     const questions = {};
     candidates.forEach((_, i) => {
-      questions[`c${i}_taste`] = {
-        type: 'score',
-        instructions: `Rate candidate [C${i}] from 1 to 5 on how strongly it matches the user's liked examples and RSI taste playbook (penalize disliked patterns and generic fluff).`,
-        criteria: rubricScale
-      };
-      questions[`c${i}_anchor`] = {
-        type: 'noul',
-        instructions: `Does candidate [C${i}] cite a concrete, verifiable anchor (statistic, Article, SC verdict, committee, Budget/Survey metric, or named case study)?`
-      };
-      questions[`c${i}_hl`] = {
-        type: 'score',
-        instructions: `Rate the [[double bracket]] highlight phrases inside [C${i}] from 1 (mundane/generic words) to 5 (sharp, memorable, examiner-magnet phrases).`,
-        criteria: rubricScale
-      };
+      Object.assign(questions, buildRsiDecisionQuestions(`c${i}_`, `candidate [C${i}]`, hasDatasetRefs));
     });
 
     const { answers, model } = await callGeminiDecisions(env, inputText, questions);
-    const scored = candidates.map((c, i) => {
-      const taste = Number(answers?.[`c${i}_taste`]?.score ?? 3);
-      const anchorProb = Number(answers?.[`c${i}_anchor`]?.noul ?? 0.5);
-      const hl = Number(answers?.[`c${i}_hl`]?.score ?? 3);
-      const rsiScore = Number((taste * 0.55 + hl * 0.25 + (anchorProb * 5) * 0.20).toFixed(3));
-      return { ...c, _cid: i, rsiScore };
-    });
+    const scored = candidates.map((c, i) => ({
+      ...c,
+      _cid: i,
+      ...computeWeightedRsiScore(answers, `c${i}_`, hasDatasetRefs)
+    }));
     const winners = selectBalancedTopPills(scored, neededSlots);
-    return { pills: winners, ranked: true, decisionModel: model, evaluatedCount: candidates.length };
+    return { pills: winners, ranked: true, decisionModel: model, evaluatedCount: candidates.length, datasetWeighted: hasDatasetRefs };
   } catch {
     // Graceful fallback: take first neededSlots.length candidates without breaking generation
     return {
@@ -424,6 +523,12 @@ export default {
           availableModels: AVAILABLE_MODELS,
           promptVersion: PYQ_PROMPT_VERSION,
           pillCount: 6,
+          decisionRanking: {
+            model: String(env?.DECISION_MODEL || DEFAULT_DECISION_MODEL),
+            fastThreshold: RSI_FAST_THRESHOLD,
+            weightsWithDataset: RSI_DECISION_WEIGHTS_DATASET,
+            weightsFallback: RSI_DECISION_WEIGHTS_FALLBACK
+          },
           instructionRules: [
             '6-pill toolkit: 2 Intro (I) · 2 Stat (S) · 2 Way Forward (W)',
             'Model: Gemini Helium (Low default / Med optional · live streaming)',
@@ -621,6 +726,7 @@ export default {
 
         const levelUpSpec = isLevelUpRun ? { neededSlots, lockedPills, weakPills } : null;
         const useRsiRank = body?.useRsiRank !== false;
+        const datasetCtx = buildDatasetContext(body?.infoBankExcerpts, body?.existingPills, rsiContext);
         const candidateCount = useRsiRank
           ? Math.min(12, neededSlots.length + RSI_CANDIDATE_OVERFETCH)
           : neededSlots.length;
@@ -730,14 +836,21 @@ export default {
                   if (slot) emitPill({ ...pillObj, rsiScore: null }, slot, true);
                   return;
                 }
-                let score = null;
+                let scoreMeta = null;
                 try {
-                  score = await scoreSinglePillWithRsiDecisions(env, query, pillObj, rsiContext);
+                  scoreMeta = await scoreSinglePillWithRsiDecisions(env, query, pillObj, rsiContext, datasetCtx);
                   decisionsUsed = true;
                 } catch {
-                  score = null;
+                  scoreMeta = null;
                 }
-                const scored = { ...pillObj, rsiScore: score };
+                const score = scoreMeta ? scoreMeta.rsiScore : null;
+                const scored = {
+                  ...pillObj,
+                  rsiScore: score,
+                  datasetFit: scoreMeta?.datasetFit ?? null,
+                  datasetProb: scoreMeta?.datasetProb ?? null,
+                  inDataset: scoreMeta?.inDataset ?? null
+                };
                 // Fast-path: immediately stream high-scoring pills matching an open slot!
                 if (score !== null && score >= RSI_FAST_THRESHOLD && remainingSlots.length > 0) {
                   const slot = tryClaimSlot(scored.tag);
@@ -857,6 +970,8 @@ export default {
                   query: persistDisplayQuery,
                   count: lockedPills.length + newPills.length,
                   rsiRanked: decisionsUsed,
+                  datasetWeighted: datasetCtx.hasDatasetRefs,
+                  datasetWeight: datasetCtx.hasDatasetRefs ? (RSI_DECISION_WEIGHTS_DATASET.datasetFit + RSI_DECISION_WEIGHTS_DATASET.datasetMatch) : 0,
                   fastStreamed: fastEmittedCount,
                   evaluatedCandidates: candidateCountSeen,
                   citations,
