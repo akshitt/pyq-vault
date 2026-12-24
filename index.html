@@ -794,6 +794,8 @@
     animation: gmShimmer 1.3s ease-in-out infinite;
   }
   @keyframes gmShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @keyframes gmPillIn { from { opacity: 0; transform: translateY(6px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  .gm-va-card.gm-pop { animation: gmPillIn 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 
   /* Error Box */
   .gm-error {
@@ -1028,7 +1030,7 @@
         <div class="gm-title-wrap">
           <div class="gm-title-row">
             <span id="gmModalTitle" class="gm-title">Gemini VA Generator</span>
-            <span class="gm-model-chip">Helium · Med</span>
+            <span class="gm-model-chip">Helium · Low</span>
           </div>
           <div class="gm-sub">Scours Info Banks &amp; 4,796 VA pills → generates 6 crisp Mains pills</div>
         </div>
@@ -2101,8 +2103,9 @@ function init() {
    ========================================================================== */
 const GEMINI_API_BASE = "https://cinespace-proxy.cinespace.workers.dev";
 const GEMINI_MODEL = "gemini-helium";
-const GEMINI_THINKING = "medium";
+const GEMINI_THINKING = "low";
 const AI_STORE_KEY = "mains_pyq_vault_ai_v1";
+const AI_CACHE_KEY = "mains_pyq_vault_ai_cache_v1";
 
 const INFO_BANK_FILES = [
   { file: "GS1_Info_Bank.md", paper: "GS-1" },
@@ -2205,7 +2208,7 @@ async function loadInfoBanks() {
     const sections = [];
     const results = await Promise.allSettled(
       INFO_BANK_FILES.map(async (meta) => {
-        const res = await fetch(`./Info_Banks/${meta.file}`, { cache: "no-cache" });
+        const res = await fetch(`./Info_Banks/${meta.file}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const md = await res.text();
         return { ...meta, md };
@@ -2292,7 +2295,7 @@ function scourInfoBanks(sections, query, paperHint) {
     return { sec, score: sc };
   });
   scored.sort((a, b) => b.score - a.score);
-  let picked = scored.filter(x => x.score >= 2.2).slice(0, 7);
+  let picked = scored.filter(x => x.score >= 2.2).slice(0, 4);
   if (picked.length < 2 && paperHint && paperHint !== "AUTO") {
     const fallback = scored.filter(x => x.sec.paper === paperHint).slice(0, 3);
     const seen = new Set(picked.map(x => x.sec.anchor));
@@ -2303,7 +2306,7 @@ function scourInfoBanks(sections, query, paperHint) {
     paper: sec.paper,
     anchor: sec.anchor,
     heading: sec.heading,
-    text: sec.text.slice(0, 2200),
+    text: sec.text.slice(0, 1200),
     score: Math.round(score * 10) / 10
   }));
 }
@@ -2347,7 +2350,7 @@ function scourExistingVaPills(query, paperHint) {
         body: r.p[3],
         score: Math.round((item.sc + r.ps * 0.4) * 10) / 10
       });
-      if (out.length >= 14) return out;
+      if (out.length >= 8) return out;
     }
   }
   return out;
@@ -2389,6 +2392,7 @@ function openGeminiModal(prefill) {
     gmState.query = mainSearch;
   }
   clearBtn.classList.toggle("show", Boolean(inp.value));
+  loadInfoBanks();
   renderGeminiBody();
   setTimeout(() => inp.focus(), 30);
 }
@@ -2405,7 +2409,71 @@ function setGmStatus(txt) {
   if (el) el.textContent = txt;
 }
 
-async function runGeminiGenerate(queryOverride) {
+function getAiCache() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(AI_CACHE_KEY) || "{}");
+    return (raw && typeof raw === "object") ? raw : {};
+  } catch (e) { return {}; }
+}
+function saveAiCache(cache) {
+  try {
+    const keys = Object.keys(cache);
+    if (keys.length > 20) {
+      keys.sort((a, b) => String(cache[b]?.generatedAt || "").localeCompare(String(cache[a]?.generatedAt || "")));
+      const trimmed = {};
+      keys.slice(0, 20).forEach(k => { trimmed[k] = cache[k]; });
+      localStorage.setItem(AI_CACHE_KEY, JSON.stringify(trimmed));
+      return;
+    }
+    localStorage.setItem(AI_CACHE_KEY, JSON.stringify(cache));
+  } catch (e) {}
+}
+function makeAiCacheKey(query, scope, useWeb) {
+  return `${query.trim().toLowerCase().replace(/\s+/g, " ")}|${scope}|${useWeb ? 1 : 0}`;
+}
+
+function buildGmCardHtml(p, idx, popAnim = false) {
+  const cleanSrc = String(p.source || "").replace(/\s*\[(?:GS\d|UP)-S\d+\]/gi, "").trim();
+  return `<article class="gm-va-card${popAnim ? " gm-pop" : ""}" data-t="${esc(p.tag || "S")}">
+    <div class="gm-card-head">
+      <span class="gm-num">${idx + 1}</span>
+      <span class="gm-role">${esc(p.role || p.tag || "VA")}</span>
+      <span class="gm-card-title">${esc(p.title || "")}</span>
+      <button type="button" class="gm-copy-one" data-idx="${idx}" aria-label="Copy pill ${idx + 1}">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      </button>
+    </div>
+    <div class="gm-card-body">${highlightVaGems(p.body || "")}</div>
+    ${cleanSrc || p.confidence === "verify" ? `<div class="gm-card-foot">
+      ${cleanSrc ? `<span class="gm-src-pill">${esc(cleanSrc)}</span>` : ""}
+      ${p.confidence === "verify" ? `<span class="gm-verify">Verify latest</span>` : ""}
+    </div>` : ""}
+  </article>`;
+}
+
+function renderStreamingGrid(statusText, pills) {
+  const body = document.getElementById("gmBody");
+  if (!body) return;
+  const rem = Math.max(0, 6 - pills.length);
+  body.innerHTML = `
+    <div class="gm-loading-bar">
+      <span class="gm-spin"></span>
+      <span>${esc(statusText)}</span>
+    </div>
+    <div class="gm-pill-grid">
+      ${pills.map((p, idx) => buildGmCardHtml(p, idx, idx === pills.length - 1)).join("")}
+      ${Array(rem).fill('<div class="gm-skel"></div>').join("")}
+    </div>
+  `;
+  body.querySelectorAll(".gm-copy-one").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.idx);
+      if (pills[idx]) copyText(formatPillCopyText(pills[idx], idx), `Copied pill ${idx + 1}`);
+    });
+  });
+}
+
+async function runGeminiGenerate(queryOverride, bypassCache = false) {
   const inp = document.getElementById("gmQueryInput");
   const query = String(queryOverride != null ? queryOverride : inp.value).trim();
   if (query.length < 2) {
@@ -2416,65 +2484,131 @@ async function runGeminiGenerate(queryOverride) {
   inp.value = query;
   gmState.query = query;
   gmState.view = "gen";
-  gmState.loading = true;
   gmState.error = "";
   gmState.sourcesOpen = false;
   document.getElementById("gmClearBtn").classList.add("show");
   document.getElementById("gmSavedBtn").classList.remove("active");
+
+  const cacheKey = makeAiCacheKey(query, gmState.scope, gmState.useWebSearch);
+  if (!bypassCache) {
+    const cached = getAiCache()[cacheKey];
+    if (cached && Array.isArray(cached.pills) && cached.pills.length) {
+      gmState.result = { ...cached, cached: true, elapsedMs: 0 };
+      setGmStatus(`${cached.pills.length} pills · instant`);
+      renderGeminiBody();
+      return;
+    }
+  }
+
+  gmState.loading = true;
   document.getElementById("gmGoBtn").disabled = true;
 
   const t0 = performance.now();
-  setGmStatus("Scouring Info Banks…");
-  renderGeminiBody("Scouring local Info_Banks & 4,796 existing VA pills…");
+  setGmStatus("Scouring refs…");
+  renderStreamingGrid("Scouring Info Banks & vault VA pills…", []);
 
   try {
     const sections = await loadInfoBanks();
     const scouredRefs = scourInfoBanks(sections, query, gmState.scope);
     const scouredPills = scourExistingVaPills(query, gmState.scope);
+    const reqPayload = {
+      query,
+      paperHint: gmState.scope,
+      modelOverride: GEMINI_MODEL,
+      thinkingLevel: GEMINI_THINKING,
+      useWebSearch: gmState.useWebSearch,
+      infoBankExcerpts: scouredRefs,
+      existingPills: scouredPills.map(p => ({ ...p, body: String(p.body || "").slice(0, 200) }))
+    };
 
     const refSummary = scouredRefs.length
-      ? `${scouredRefs.length} Info Bank section${scouredRefs.length > 1 ? "s" : ""} (${scouredRefs.slice(0, 4).map(r => r.anchor).join(", ")}${scouredRefs.length > 4 ? "…" : ""})`
-      : "0 Info Bank matches";
-    const statusMsg = `Matched ${refSummary} · ${scouredPills.length} VA pills → Calling Helium · Med…`;
-    setGmStatus("Generating 6 pills…");
-    renderGeminiBody(statusMsg);
+      ? `${scouredRefs.length} Info Bank · ${scouredPills.length} VA pills`
+      : `${scouredPills.length} VA pills`;
+    setGmStatus("Streaming…");
+    renderStreamingGrid(`Matched ${refSummary} → Streaming from Helium · Low…`, []);
 
-    const res = await fetch(`${GEMINI_API_BASE}/api/pyq/va-pills`, {
+    const pills = [];
+    let citations = [];
+    let searchQueries = [];
+    let doneMeta = null;
+
+    // Fast NDJSON streaming endpoint
+    const streamRes = await fetch(`${GEMINI_API_BASE}/api/pyq/va-pills-stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        query,
-        paperHint: gmState.scope,
-        modelOverride: GEMINI_MODEL,
-        thinkingLevel: GEMINI_THINKING,
-        useWebSearch: gmState.useWebSearch,
-        infoBankExcerpts: scouredRefs,
-        existingPills: scouredPills
-      })
+      body: JSON.stringify(reqPayload)
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || `Request failed (${res.status})`);
+
+    if (streamRes.ok && streamRes.body) {
+      const reader = streamRes.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split(/\r?\n/);
+        buf = lines.pop() || "";
+        for (const line of lines) {
+          const t = line.trim();
+          if (!t) continue;
+          let ev;
+          try { ev = JSON.parse(t); } catch { continue; }
+          if (ev.type === "pill" && ev.pill) {
+            pills.push(ev.pill);
+            const dt = ((performance.now() - t0) / 1000).toFixed(1);
+            setGmStatus(`${pills.length}/6 · ${dt}s`);
+            renderStreamingGrid(`Receiving pill ${pills.length} of 6… (${dt}s)`, pills);
+          } else if (ev.type === "done") {
+            doneMeta = ev;
+            citations = ev.citations || [];
+            searchQueries = ev.searchQueries || [];
+          } else if (ev.type === "error") {
+            throw new Error(ev.error || "Streaming error");
+          }
+        }
+      }
+    }
+
+    // Fallback to batch endpoint if stream yielded no pills
+    if (!pills.length) {
+      const res = await fetch(`${GEMINI_API_BASE}/api/pyq/va-pills`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(reqPayload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || `Request failed (${res.status})`);
+      (data.pills || []).forEach(p => pills.push(p));
+      citations = data.citations || [];
+      searchQueries = data.searchQueries || [];
+      doneMeta = data;
     }
 
     const elapsedMs = Math.round(performance.now() - t0);
-    gmState.result = {
+    const resultObj = {
       id: "ai_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
       query,
       scope: gmState.scope,
       useWebSearch: gmState.useWebSearch,
-      topicSummary: data.topicSummary || "",
-      paperTag: data.paperTag || gmState.scope,
-      pills: data.pills || [],
-      citations: data.citations || [],
-      searchQueries: data.searchQueries || [],
-      model: data.model || GEMINI_MODEL,
-      generatedAt: data.generatedAt || new Date().toISOString(),
+      topicSummary: "",
+      paperTag: gmState.scope === "AUTO" ? "Cross-GS" : gmState.scope,
+      pills,
+      citations,
+      searchQueries,
+      model: doneMeta?.model || GEMINI_MODEL,
+      generatedAt: doneMeta?.generatedAt || new Date().toISOString(),
       elapsedMs,
+      cached: false,
       scouredRefs: scouredRefs.map(r => ({ file: r.file, anchor: r.anchor, heading: r.heading, score: r.score })),
       scouredPills: scouredPills.map(p => ({ qid: p.qid, exam: p.exam, year: p.year, paper: p.paper, title: p.title, source: p.source }))
     };
-    setGmStatus(`${gmState.result.pills.length} pills · ${(elapsedMs / 1000).toFixed(1)}s`);
+
+    gmState.result = resultObj;
+    const cache = getAiCache();
+    cache[cacheKey] = resultObj;
+    saveAiCache(cache);
+    setGmStatus(`${pills.length} pills · ${(elapsedMs / 1000).toFixed(1)}s`);
   } catch (err) {
     gmState.error = err?.message || "Failed to generate VA pills.";
     setGmStatus("Error");
@@ -2634,7 +2768,7 @@ function renderGeminiBody(loadingText) {
       <div class="gm-res-meta">
         <div class="gm-res-top">
           <span class="gm-paper-pill">${esc(r.paperTag || r.scope || "Cross-GS")}</span>
-          <span class="gm-meta-lite">${(r.pills || []).length} pills · Helium Med${r.useWebSearch ? " · Web" : ""}${r.elapsedMs ? ` · ${(r.elapsedMs / 1000).toFixed(1)}s` : ""}</span>
+          <span class="gm-meta-lite">${(r.pills || []).length} pills · Helium Low${r.useWebSearch ? " · Web" : ""}${r.cached ? " · cached" : ""}${r.elapsedMs ? ` · ${(r.elapsedMs / 1000).toFixed(1)}s` : ""}</span>
         </div>
         ${r.topicSummary ? `<div class="gm-summary-txt">${esc(r.topicSummary)}</div>` : ""}
       </div>
@@ -2674,7 +2808,7 @@ function renderGeminiBody(loadingText) {
     renderGeminiBody();
   });
 
-  document.getElementById("gmRegenBtn").addEventListener("click", () => runGeminiGenerate(r.query));
+  document.getElementById("gmRegenBtn").addEventListener("click", () => runGeminiGenerate(r.query, true));
 
   document.getElementById("gmSourcesToggle").addEventListener("click", () => {
     gmState.sourcesOpen = !gmState.sourcesOpen;

@@ -17,9 +17,10 @@ Cloud-only single-page Mains PYQ browser & Gemini VA Pill generator (vanilla HTM
   - `mains_pyq_vault_ai_v1`: array of saved 10-pill Gemini VA sets (max 60; included in Backup/Import JSON).
 
 ## Gemini VA API Integration
-- **Endpoints:** `GET /api/pyq/config` and `POST /api/pyq/va-pills` on `https://cinespace-proxy.cinespace.workers.dev` (same Worker secret `GEMINI_API_KEY` as CineSpace; CORS allows `https://akshitt.github.io` and `http://localhost`).
-- **Model:** `gemini-helium` with `thinkingLevel: "medium"` (`Helium · Med`).
-- **Output:** **6 distinct VA pills** per query (`2×I` Intro, `2×S` Stat, `2×W` Way Forward) with a single clean yellow source pill (e.g., `16th FC`, no bracketed `[GS2-S05]` anchors or provenance/detail clutter).
+- **Endpoints:** `POST /api/pyq/va-pills-stream` (NDJSON live streaming), `POST /api/pyq/va-pills` (batch fallback), and `GET /api/pyq/config` on `https://cinespace-proxy.cinespace.workers.dev` (same Worker secret `GEMINI_API_KEY` as CineSpace).
+- **Model:** `gemini-helium` with `thinkingLevel: "low"` (`Helium · Low`).
+- **Output:** **6 distinct VA pills** streamed one-by-one (`2×I` Intro, `2×S` Stat, `2×W` Way Forward) with a single clean yellow source pill (e.g., `16th FC`, no bracketed `[GS2-S05]` anchors or clutter).
+- **Caching:** preloads `Info_Banks/*.md` on popup open; caches repeat queries in `mains_pyq_vault_ai_cache_v1` (Regenerate bypasses cache).
 - **Permanent Instructions:** enforced server-side in `akshitt/CineSpace/worker/lib/pyq_va.js` (`PYQ_VA_SYSTEM_INSTRUCTION`).
 - **Web Verify toggle:** off by default; when enabled, sends `useWebSearch: true` to attach Google Search grounding.
 
