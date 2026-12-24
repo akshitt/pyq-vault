@@ -871,8 +871,7 @@
   }
   .gm-card-foot {
     display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
-    margin-top: auto; padding-top: 4px;
-    border-top: 1px dashed var(--border);
+    margin-top: auto; padding-top: 2px;
   }
   .gm-src-pill {
     font-size: 0.67rem; font-weight: 700;
@@ -1031,7 +1030,7 @@
             <span id="gmModalTitle" class="gm-title">Gemini VA Generator</span>
             <span class="gm-model-chip">Helium · Med</span>
           </div>
-          <div class="gm-sub">Scours Info Banks &amp; 4,796 VA pills → generates 10 source-cited Mains pills</div>
+          <div class="gm-sub">Scours Info Banks &amp; 4,796 VA pills → generates 6 crisp Mains pills</div>
         </div>
       </div>
       <div class="gm-head-actions">
@@ -1061,7 +1060,7 @@
         </div>
         <button id="gmGoBtn" class="gm-go-btn" type="submit">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.4 4.8 3.2 7.6 8 8-4.8.4-7.6 3.2-8 8-.4-4.8-3.2-7.6-8-8 4.8-.4 7.6-3.2 8-8Z"/></svg>
-          <span>Generate 10</span>
+          <span>Generate 6</span>
         </button>
       </form>
 
@@ -1086,7 +1085,7 @@
       <div id="gmInfoBox" class="gm-info-box">
         <strong>Permanent Server Instructions (Active on Every Call)</strong>
         <div class="gm-info-grid">
-          <div><strong>10-Pill Balance:</strong> 2 Intro (I) · 6 Substantive (Data, Const, Case, Global, Comm, Link) · 2 Way Forward (W).</div>
+          <div><strong>6-Pill Balance:</strong> 2 Intro (I) · 2 Stat (S) · 2 Way Forward (W).</div>
           <div><strong>House Style:</strong> 18–34 words each, [[gem highlights]], causal arrows only, zero fluff or semicolons.</div>
           <div><strong>Source Hierarchy:</strong> Info Bank anchors → Existing VA Vault pills → Standard reports/statutes/cases.</div>
           <div><strong>Zero Fabrication:</strong> Never invents numbers/years/articles; marks evolving stats for verification.</div>
@@ -2096,7 +2095,7 @@ function init() {
 
 
 /* ==========================================================================
-   GEMINI VA GENERATOR (Scours Info_Banks/*.md + VA_BANK → 10 Pills)
+   GEMINI VA GENERATOR (Scours Info_Banks/*.md + VA_BANK → 6 Pills)
    Uses Cloudflare Worker proxy holding encrypted GEMINI_API_KEY
    Model: gemini-helium (thinkingLevel: medium)
    ========================================================================== */
@@ -2355,7 +2354,8 @@ function scourExistingVaPills(query, paperHint) {
 }
 
 function formatPillCopyText(p, idx) {
-  const srcPart = p.source ? ` [${p.source}]` : "";
+  const cleanSrc = String(p.source || "").replace(/\s*\[(?:GS\d|UP)-S\d+\]/gi, "").trim();
+  const srcPart = cleanSrc ? ` [${cleanSrc}]` : "";
   const bodyPlain = String(p.body || "").replace(/\[\[([^\]]+)\]\]/g, "$1");
   return `${idx + 1}. (${p.role || p.tag}) ${p.title}${srcPart}: ${bodyPlain}`;
 }
@@ -2436,7 +2436,7 @@ async function runGeminiGenerate(queryOverride) {
       ? `${scouredRefs.length} Info Bank section${scouredRefs.length > 1 ? "s" : ""} (${scouredRefs.slice(0, 4).map(r => r.anchor).join(", ")}${scouredRefs.length > 4 ? "…" : ""})`
       : "0 Info Bank matches";
     const statusMsg = `Matched ${refSummary} · ${scouredPills.length} VA pills → Calling Helium · Med…`;
-    setGmStatus("Generating 10 pills…");
+    setGmStatus("Generating 6 pills…");
     renderGeminiBody(statusMsg);
 
     const res = await fetch(`${GEMINI_API_BASE}/api/pyq/va-pills`, {
@@ -2492,7 +2492,7 @@ function renderGeminiBody(loadingText) {
   if (gmState.view === "saved") {
     const saved = getSavedAiSets();
     if (!saved.length) {
-      body.innerHTML = `<div class="gm-idle"><div class="gm-idle-title">No saved VA sets yet</div><div class="gm-idle-sub">Generate 10 pills for any topic or question and click Save Set to keep them here.</div></div>`;
+      body.innerHTML = `<div class="gm-idle"><div class="gm-idle-title">No saved VA sets yet</div><div class="gm-idle-sub">Generate 6 pills for any topic or question and click Save Set to keep them here.</div></div>`;
       return;
     }
     body.innerHTML = `<div class="gm-saved-list">${saved.map(item => `
@@ -2540,9 +2540,9 @@ function renderGeminiBody(loadingText) {
     body.innerHTML = `
       <div class="gm-loading-bar">
         <span class="gm-spin"></span>
-        <span>${esc(loadingText || "Generating 10 source-cited VA pills…")}</span>
+        <span>${esc(loadingText || "Generating 6 crisp VA pills…")}</span>
       </div>
-      <div class="gm-skel-grid">${Array(10).fill('<div class="gm-skel"></div>').join("")}</div>
+      <div class="gm-skel-grid">${Array(6).fill('<div class="gm-skel"></div>').join("")}</div>
     `;
     return;
   }
@@ -2562,7 +2562,7 @@ function renderGeminiBody(loadingText) {
     body.innerHTML = `
       <div class="gm-idle">
         <div class="gm-idle-title">Ask any Mains topic or full PYQ</div>
-        <div class="gm-idle-sub">Automatically scours GS-1..4 &amp; UP Info Banks plus 4,796 vault VA pills, then generates 10 source-attributed pills right here.</div>
+        <div class="gm-idle-sub">Automatically scours GS-1..4 &amp; UP Info Banks plus 4,796 vault VA pills, then generates 6 crisp Intro, Stat &amp; Way Forward pills right here.</div>
         <div class="gm-quick-row">
           ${QUICK_TOPICS.map(t => `<button type="button" class="gm-quick-chip" data-q="${esc(t)}">${esc(t)}</button>`).join("")}
         </div>
@@ -2593,12 +2593,14 @@ function renderGeminiBody(loadingText) {
         </button>
       </div>
       <div class="gm-card-body">${highlightVaGems(p.body || "")}</div>
-      <div class="gm-card-foot">
-        <span class="gm-prov p-${esc(provKey)}">${esc(provLabel)}${p.refAnchor ? ` · ${esc(p.refAnchor)}` : ""}</span>
-        ${p.source ? `<span class="gm-src-pill">${esc(p.source)}</span>` : ""}
-        ${p.confidence === "verify" ? `<span class="gm-verify">Verify latest</span>` : ""}
-        ${p.sourceDetail ? `<div class="gm-src-detail">${esc(p.sourceDetail)}</div>` : ""}
-      </div>
+      ${(() => {
+        const cleanSrc = String(p.source || "").replace(/\s*\[(?:GS\d|UP)-S\d+\]/gi, "").trim();
+        if (!cleanSrc && p.confidence !== "verify") return "";
+        return `<div class="gm-card-foot">
+          ${cleanSrc ? `<span class="gm-src-pill">${esc(cleanSrc)}</span>` : ""}
+          ${p.confidence === "verify" ? `<span class="gm-verify">Verify latest</span>` : ""}
+        </div>`;
+      })()}
     </article>`;
   }).join("");
 
@@ -2637,7 +2639,7 @@ function renderGeminiBody(loadingText) {
         ${r.topicSummary ? `<div class="gm-summary-txt">${esc(r.topicSummary)}</div>` : ""}
       </div>
       <div class="gm-res-actions">
-        <button type="button" class="gm-chip-btn" id="gmCopyAllBtn">Copy All 10</button>
+        <button type="button" class="gm-chip-btn" id="gmCopyAllBtn">Copy All 6</button>
         <button type="button" class="gm-chip-btn ${savedAlready ? "active" : ""}" id="gmSaveSetBtn">${savedAlready ? "Saved" : "Save Set"}</button>
         <button type="button" class="gm-chip-btn" id="gmRegenBtn">Regenerate</button>
       </div>
@@ -2657,7 +2659,7 @@ function renderGeminiBody(loadingText) {
   document.getElementById("gmCopyAllBtn").addEventListener("click", () => {
     const out = `### ${r.query}\n` + (r.topicSummary ? `${r.topicSummary}\n` : "") +
       (r.pills || []).map((p, i) => formatPillCopyText(p, i)).join("\n");
-    copyText(out, "Copied all 10 VA pills");
+    copyText(out, "Copied all 6 VA pills");
   });
 
   document.getElementById("gmSaveSetBtn").addEventListener("click", () => {
@@ -2667,7 +2669,7 @@ function renderGeminiBody(loadingText) {
       showToast("Removed from saved sets");
     } else {
       setSavedAiSets([r, ...curr]);
-      showToast("Saved 10-pill set");
+      showToast("Saved 6-pill set");
     }
     renderGeminiBody();
   });

@@ -19,7 +19,7 @@ Cloud-only single-page Mains PYQ browser & Gemini VA Pill generator (vanilla HTM
 ## Gemini VA API Integration
 - **Endpoints:** `GET /api/pyq/config` and `POST /api/pyq/va-pills` on `https://cinespace-proxy.cinespace.workers.dev` (same Worker secret `GEMINI_API_KEY` as CineSpace; CORS allows `https://akshitt.github.io` and `http://localhost`).
 - **Model:** `gemini-helium` with `thinkingLevel: "medium"` (`Helium · Med`).
-- **Output:** **10 distinct VA pills** per query (`2×I`, `6×S`, `2×W`) with `source`, `provenance` (`info_bank | va_vault | std_source | web_grounded | synthesis`), `refAnchor`, `confidence` (`verified | high | verify`), and `sourceDetail`.
+- **Output:** **6 distinct VA pills** per query (`2×I` Intro, `2×S` Stat, `2×W` Way Forward) with a single clean yellow source pill (e.g., `16th FC`, no bracketed `[GS2-S05]` anchors or provenance/detail clutter).
 - **Permanent Instructions:** enforced server-side in `akshitt/CineSpace/worker/lib/pyq_va.js` (`PYQ_VA_SYSTEM_INSTRUCTION`).
 - **Web Verify toggle:** off by default; when enabled, sends `useWebSearch: true` to attach Google Search grounding.
 
