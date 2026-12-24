@@ -2,7 +2,7 @@
 // Caches app shell, embedded PYQ/VA database, icons, and Info_Banks/*.md.
 // Always bypasses Cloudflare Worker API calls so streaming & RSI stay live.
 
-const CACHE_NAME = 'pyq-vault-v5';
+const CACHE_NAME = 'pyq-vault-v6';
 const PRECACHE_URLS = [
   './',
   './index.html',
