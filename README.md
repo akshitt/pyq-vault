@@ -3,7 +3,8 @@
 Cloud-only single-page Mains PYQ browser & Gemini VA Pill generator (vanilla HTML/CSS/JS, CA Vault Editorial UI) hosted on GitHub Pages at `https://akshitt.github.io/pyq-vault/`, reusing the `cinespace-proxy` Cloudflare Worker (`GEMINI_API_KEY` secret) for Gemini Helium (Medium) calls.
 
 ## File Map
-- `index.html` (~1.26 MB, single-page app): complete UI, CSS tokens, 5-paper → 25-subject → 68-topic `SYLLABUS_GRAPH`, `PYQ_BANK` (1,199 Qs), `VA_BANK` (4,796 pills: 4 per Q), client-side Info Bank/VA scouring engine, and Gemini VA popup. **Do not `read_file` in full** — inspect targeted sections or patch via Python script.
+- `index.html` (~1.32 MB, single-page app): complete UI, CSS tokens, 5-paper → 25-subject → 68-topic `SYLLABUS_GRAPH`, `PYQ_BANK` (1,199 Qs), `VA_BANK` (4,796 pills: 4 per Q), mobile browser detection (`data-device="mobile"`), client-side Info Bank/VA scouring engine, and Gemini VA popup. **Do not `read_file` in full** — inspect targeted sections or patch via Python script.
+- `manifest.webmanifest`, `sw.js`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `favicon.ico`: installable offline-first PWA assets (pre-caches app shell + `Info_Banks/*.md`; bypasses cross-origin Worker API calls).
 - `Info_Banks/` (~54 KB, 6 UTF-8 `.md` files): anchored reference compendia fetched live by the Gemini VA popup (`INDEX.md`, `GS1_Info_Bank.md`, `GS2_Info_Bank.md`, `GS3_Info_Bank.md`, `GS4_Info_Bank.md`, `UP_State_Info_Bank.md`).
 - `.nojekyll` (empty): prevents Jekyll processing on GitHub Pages.
 - Backend proxy (in `akshitt/CineSpace`): `worker/index.js` + `worker/lib/pyq_va.js` deployed at `https://cinespace-proxy.cinespace.workers.dev`.

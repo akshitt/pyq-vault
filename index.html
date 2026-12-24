@@ -2,7 +2,17 @@
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#faf9f7" id="themeColorMeta">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="PYQ Vault">
+<meta name="description" content="UPSC & UPPSC Mains PYQ Vault (2018–2026) with offline Info Banks and Gemini VA Pill Generator.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <title>Mains PYQ Vault — UPSC &amp; UPPSC (2018–2026)</title>
 <style>
   :root {
@@ -1039,6 +1049,148 @@
   .gm-va-card[data-t="W"] .gm-like-btn.liked { color: var(--va-w-badge); border-color: var(--va-w-bd); background: var(--va-w-bg); }
   .gm-like-btn.liked svg path { fill: currentColor; stroke: currentColor; }
 
+
+  /* === PWA & Dedicated Mobile Browser UI (html[data-device="mobile"]) === */
+  .pop-row.hidden-row { display: none; }
+  .gm-go-icon { display: none; }
+
+  html[data-device="mobile"] body {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    -webkit-tap-highlight-color: transparent;
+  }
+  html[data-device="mobile"] .topbar {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 12px)) 9px max(12px, env(safe-area-inset-left, 12px));
+  }
+  html[data-device="mobile"] .topbar-inner {
+    flex-wrap: wrap; gap: 8px; row-gap: 8px;
+  }
+  html[data-device="mobile"] .brand { gap: 8px; }
+  html[data-device="mobile"] .brand-sub,
+  html[data-device="mobile"] .brand-sep { display: none; }
+  html[data-device="mobile"] .brand-name { font-size: 0.9rem; }
+  html[data-device="mobile"] .top-actions { gap: 6px; margin-left: auto; }
+  html[data-device="mobile"] .seg-btn { padding: 5px 9px; font-size: 0.72rem; }
+  html[data-device="mobile"] .gear-btn { width: 38px; height: 38px; }
+
+  html[data-device="mobile"] .search-group {
+    order: 3; flex: 1 1 100%; max-width: 100%; width: 100%; gap: 8px;
+  }
+  html[data-device="mobile"] .search-wrap { order: 0; flex: 1; }
+  html[data-device="mobile"] .search-input {
+    height: 42px; font-size: 16px; /* prevents iOS zoom on focus */
+  }
+  html[data-device="mobile"] .gem-trigger {
+    width: 42px; height: 42px;
+  }
+
+  /* Home pastel cards: crisp 2-col touch grid on mobile */
+  html[data-device="mobile"] .home-lead {
+    font-size: 0.84rem; margin: 10px 0 14px; padding: 0 4px;
+  }
+  html[data-device="mobile"] .circles-grid {
+    gap: 12px; width: 100%;
+  }
+  html[data-device="mobile"] .circles-row {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px; width: 100%;
+  }
+  html[data-device="mobile"] .paper-circle {
+    width: 100%; height: auto; min-height: 132px;
+    border-radius: 20px; padding: 14px 12px;
+    justify-content: center;
+  }
+  html[data-device="mobile"] .pc-title { font-size: 1.08rem; }
+  html[data-device="mobile"] .pc-sub { font-size: 0.74rem; line-height: 1.25; }
+  html[data-device="mobile"] .pc-pill { margin-top: 6px; font-size: 0.68rem; }
+  html[data-device="mobile"] .pc-prog { font-size: 0.69rem; }
+
+  /* Replace cramped radial spokes with clean stacked pastel cards on mobile */
+  html[data-device="mobile"] .radial-wrap {
+    height: auto !important; min-height: 0 !important;
+    aspect-ratio: auto !important;
+    display: flex; flex-direction: column; gap: 9px;
+    padding: 4px 0 24px; max-width: 100%;
+  }
+  html[data-device="mobile"] .radial-svg { display: none !important; }
+  html[data-device="mobile"] .center-hub,
+  html[data-device="mobile"] .radial-center {
+    position: static !important; transform: none !important;
+    width: 100% !important; height: auto !important; min-height: 0 !important;
+    border-radius: 16px !important; padding: 12px 14px !important;
+    text-align: left !important; margin-bottom: 2px;
+    flex-direction: row !important; justify-content: space-between !important;
+    align-items: center !important; gap: 10px !important;
+    box-shadow: var(--shadow-sm) !important;
+  }
+  html[data-device="mobile"] .spoke-pill {
+    position: static !important; transform: none !important;
+    width: 100% !important; max-width: 100% !important;
+    min-height: 52px; padding: 11px 14px;
+    border-radius: 14px; justify-content: space-between;
+    font-size: 0.86rem; box-shadow: var(--shadow-sm);
+  }
+  html[data-device="mobile"] .spoke-pill .sp-name { font-size: 0.86rem; font-weight: 680; }
+  html[data-device="mobile"] .spoke-pill:active { transform: scale(0.985) !important; }
+
+  html[data-device="mobile"] .main {
+    padding: 12px max(12px, env(safe-area-inset-right, 12px)) calc(28px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 12px));
+  }
+  html[data-device="mobile"] .subnav { flex-wrap: wrap; gap: 8px; }
+  html[data-device="mobile"] .crumb-btn { min-height: 36px; padding: 6px 12px; font-size: 0.78rem; }
+  html[data-device="mobile"] .q-card { padding: 12px; border-radius: 13px; gap: 10px; }
+  html[data-device="mobile"] .q-text { font-size: 0.88rem; }
+  html[data-device="mobile"] .va-pill { padding: 6px 11px; }
+  html[data-device="mobile"] .va-body { font-size: 0.84rem; }
+
+  /* Full-screen 100dvh Gemini VA sheet on mobile */
+  html[data-device="mobile"] .gm-backdrop {
+    padding: 0; align-items: stretch;
+  }
+  html[data-device="mobile"] .gm-panel {
+    width: 100%; height: 100dvh; max-height: 100dvh;
+    border-radius: 0; border: none; box-shadow: none;
+  }
+  html[data-device="mobile"] .gm-head {
+    padding: calc(10px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 12px)) 10px max(12px, env(safe-area-inset-left, 12px));
+  }
+  html[data-device="mobile"] .gm-sub { display: none; }
+  html[data-device="mobile"] .gm-title { font-size: 0.89rem; }
+  html[data-device="mobile"] .gm-chip-btn { height: 34px; padding: 0 10px; }
+  html[data-device="mobile"] .gm-icon-btn { width: 34px; height: 34px; }
+  html[data-device="mobile"] .gm-search-zone {
+    padding: 10px max(12px, env(safe-area-inset-right, 12px)) 10px max(12px, env(safe-area-inset-left, 12px));
+  }
+  /* Keep mobile search bar compact on a single row with 44px touch targets */
+  html[data-device="mobile"] .gm-search-bar {
+    flex-wrap: nowrap; gap: 7px;
+  }
+  html[data-device="mobile"] .gm-input {
+    height: 44px; font-size: 16px; padding: 0 72px 0 36px;
+  }
+  html[data-device="mobile"] .gm-img-btn { width: 34px; height: 34px; right: 5px; }
+  html[data-device="mobile"] .gm-clear-btn { right: 41px; }
+  html[data-device="mobile"] .gm-lvl-btn { width: 44px; height: 44px; }
+  html[data-device="mobile"] .gm-go-btn {
+    width: 44px; height: 44px; padding: 0; border-radius: 50%;
+    justify-content: center;
+  }
+  html[data-device="mobile"] .gm-go-btn .gm-go-lbl { display: none; }
+  html[data-device="mobile"] .gm-go-btn .gm-go-icon { display: block; }
+  html[data-device="mobile"] .gm-body {
+    padding: 12px max(12px, env(safe-area-inset-right, 12px)) calc(22px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 12px));
+    -webkit-overflow-scrolling: touch;
+  }
+  html[data-device="mobile"] .gm-pill-grid,
+  html[data-device="mobile"] .gm-skel-grid { grid-template-columns: 1fr; gap: 10px; }
+  html[data-device="mobile"] .gm-like-btn { width: 34px; height: 34px; }
+  html[data-device="mobile"] .gm-va-card { padding: 12px 13px 11px; }
+  html[data-device="mobile"] .gm-card-body { font-size: 0.855rem; }
+  html[data-device="mobile"] .popover {
+    position: fixed; top: calc(56px + env(safe-area-inset-top, 0px));
+    right: max(12px, env(safe-area-inset-right, 12px));
+    width: min(280px, calc(100vw - 24px));
+  }
+
 </style>
 </head>
 <body>
@@ -1081,6 +1233,10 @@
         <button id="importBtn" class="pop-row">
           <span class="pop-left">&#8679; Import progress.json</span>
           <span class="pop-pill">&#8593;</span>
+        </button>
+        <button id="installAppRow" class="pop-row hidden-row">
+          <span class="pop-left">&#8681; Install App</span>
+          <span class="pop-pill">Add</span>
         </button>
         <button id="exportRsiBtn" class="pop-row">
           <span class="pop-left">&#8681; Export RSI dataset.json</span>
@@ -1167,9 +1323,9 @@
         <button id="gmLevelUpBtn" class="gm-lvl-btn" type="button" aria-label="Upgrade unliked pills">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
         </button>
-        <button id="gmGoBtn" class="gm-go-btn" type="submit">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.4 4.8 3.2 7.6 8 8-4.8.4-7.6 3.2-8 8-.4-4.8-3.2-7.6-8-8 4.8-.4 7.6-3.2 8-8Z"/></svg>
-          <span>Generate 6</span>
+        <button id="gmGoBtn" class="gm-go-btn" type="submit" aria-label="Generate 6 VA pills">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.4 4.8 3.2 7.6 8 8-4.8.4-7.6 3.2-8 8-.4-4.8-3.2-7.6-8-8 4.8-.4 7.6-3.2 8-8Z"/></svg>
+          <span class="gm-go-lbl">Generate 6</span>
         </button>
       </form>
       <div id="gmImgPreview" class="gm-img-preview">
@@ -1512,6 +1668,8 @@ function applyTheme() {
   document.documentElement.setAttribute("data-theme", state.theme);
   const badge = document.getElementById("themeBadge");
   if (badge) badge.textContent = state.theme === "light" ? "Light" : "Dark";
+  const tc = document.getElementById("themeColorMeta");
+  if (tc) tc.setAttribute("content", state.theme === "dark" ? "#0d1117" : "#faf9f7");
 }
 
 function updateSyncStatus() {
@@ -3171,7 +3329,87 @@ function bindGeminiUi() {
     }
   }, true);
 }
-window.addEventListener("DOMContentLoaded", () => { init(); bindGeminiUi(); });
+
+/* ==========================================================================
+   MOBILE BROWSER DETECTION + PWA INSTALL & SERVICE WORKER
+   ========================================================================== */
+function detectDevice() {
+  const ua = navigator.userAgent || "";
+  const uaMobile = Boolean(navigator.userAgentData && navigator.userAgentData.mobile);
+  const uaRegex = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua);
+  const coarse = Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+  const narrow = window.innerWidth <= 820;
+  const isMobile = uaMobile || uaRegex || (coarse && narrow) || narrow;
+  document.documentElement.setAttribute("data-device", isMobile ? "mobile" : "desktop");
+  return isMobile;
+}
+
+function isStandaloneMode() {
+  return Boolean(
+    (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+    window.navigator.standalone === true
+  );
+}
+
+let deferredInstallPrompt = null;
+
+function initPwaAndDevice() {
+  detectDevice();
+  let resizeTimer = null;
+  const onResize = () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(detectDevice, 120);
+  };
+  window.addEventListener("resize", onResize, { passive: true });
+  window.addEventListener("orientationchange", onResize, { passive: true });
+
+  // Register offline-first Service Worker (HTTP/HTTPS only)
+  if ("serviceWorker" in navigator && /^https?:$/i.test(location.protocol)) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    });
+  }
+
+  // Install App row inside Settings gear menu
+  const installRow = document.getElementById("installAppRow");
+  const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") && !window.MSStream;
+  if (installRow && isIos && !isStandaloneMode()) {
+    installRow.classList.remove("hidden-row");
+  }
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if (installRow && !isStandaloneMode()) {
+      installRow.classList.remove("hidden-row");
+    }
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    if (installRow) installRow.classList.add("hidden-row");
+    showToast("PYQ Vault installed");
+  });
+
+  if (installRow) {
+    installRow.addEventListener("click", async () => {
+      const pop = document.getElementById("settingsPopover");
+      if (pop) pop.classList.remove("open");
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+        if (choice && choice.outcome === "accepted") {
+          installRow.classList.add("hidden-row");
+        }
+        deferredInstallPrompt = null;
+      } else if (isIos) {
+        showToast("Tap Share → Add to Home Screen");
+      }
+    });
+  }
+}
+
+window.addEventListener("DOMContentLoaded", () => { initPwaAndDevice(); init(); bindGeminiUi(); });
 </script>
 </body>
 </html>
