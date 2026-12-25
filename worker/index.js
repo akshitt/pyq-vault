@@ -20,6 +20,8 @@ import {
   recordPillFeedback,
   recordSessionCloseDislikes,
   distillTastePlaybook,
+  logSearchEntry,
+  getSearchLogs,
   inspectRsiState,
   exportRsiDataset
 } from './lib/pyq_rsi_db.js';
@@ -51,6 +53,7 @@ const RSI_DECISION_WEIGHTS_FALLBACK = {
 const RATE_LIMITS = {
   gemini: { windowMs: 10 * 60 * 1000, max: 20 },
   write: { windowMs: 10 * 60 * 1000, max: 60 },
+  searchLog: { windowMs: 10 * 60 * 1000, max: 300 },
   read: { windowMs: 10 * 60 * 1000, max: 180 }
 };
 const rateBuckets = new Map();
@@ -381,6 +384,9 @@ function computeWeightedRsiScore(answers, prefix, hasDatasetRefs) {
     ).toFixed(3));
     return {
       rsiScore,
+      rsiTaste: taste,
+      rsiHl: hl,
+      rsiAnchor: Number(anchorProb.toFixed(3)),
       datasetFit,
       datasetProb: Number(datasetProb.toFixed(3)),
       inDataset: datasetProb >= 0.5 || datasetFit >= 4
@@ -393,7 +399,15 @@ function computeWeightedRsiScore(answers, prefix, hasDatasetRefs) {
     hl * w.hl +
     (anchorProb * 5) * w.anchor
   ).toFixed(3));
-  return { rsiScore, datasetFit: null, datasetProb: null, inDataset: null };
+  return {
+    rsiScore,
+    rsiTaste: taste,
+    rsiHl: hl,
+    rsiAnchor: Number(anchorProb.toFixed(3)),
+    datasetFit: null,
+    datasetProb: null,
+    inDataset: null
+  };
 }
 
 async function scoreSinglePillWithRsiDecisions(env, query, pill, rsiContext, datasetCtx = null) {
@@ -413,8 +427,8 @@ async function scoreSinglePillWithRsiDecisions(env, query, pill, rsiContext, dat
   ].filter(Boolean).join('\n\n');
 
   const questions = buildRsiDecisionQuestions('', 'this candidate pill', hasDatasetRefs);
-  const { answers } = await callGeminiDecisions(env, inputText, questions);
-  return computeWeightedRsiScore(answers, '', hasDatasetRefs);
+  const { answers, model } = await callGeminiDecisions(env, inputText, questions);
+  return { ...computeWeightedRsiScore(answers, '', hasDatasetRefs), decisionModel: model };
 }
 
 function selectBalancedTopPills(scoredCandidates, neededSlots) {
@@ -480,7 +494,9 @@ async function rankCandidatesWithRsiDecisions(env, query, candidates, neededSlot
     const scored = candidates.map((c, i) => ({
       ...c,
       _cid: i,
-      ...computeWeightedRsiScore(answers, `c${i}_`, hasDatasetRefs)
+      ...computeWeightedRsiScore(answers, `c${i}_`, hasDatasetRefs),
+      decisionModel: model,
+      rankSource: 'decisions'
     }));
     const winners = selectBalancedTopPills(scored, neededSlots);
     return { pills: winners, ranked: true, decisionModel: model, evaluatedCount: candidates.length, datasetWeighted: hasDatasetRefs };
@@ -562,6 +578,47 @@ export default {
         });
       }
 
+      if (request.method === 'POST' && pathname === '/api/pyq/search-log') {
+        if (!checkRateLimit(request, 'searchLog')) {
+          return jsonResponse({ error: 'Rate limit reached.' }, 429, cors);
+        }
+        if (!env?.PYQ_DB) {
+          return jsonResponse({ ok: false, error: 'PYQ_DB D1 binding is not configured.' }, 503, cors);
+        }
+        const body = await readJsonBody(request);
+        const query = String(body?.query || '').trim();
+        if (query.length < 2) {
+          return jsonResponse({ ok: true, skipped: true }, 202, cors);
+        }
+        const scope = String(body?.scope || 'ALL').trim().toUpperCase().slice(0, 16) || 'ALL';
+        const source = String(body?.source || 'vault_search').trim().slice(0, 32) || 'vault_search';
+        const resultCount = body?.resultCount;
+        const p = logSearchEntry(env.PYQ_DB, {
+          query,
+          scope,
+          source,
+          resultCount,
+          cacheHit: 0,
+          hasImage: 0
+        }).catch(() => {});
+        if (ctx?.waitUntil) ctx.waitUntil(p);
+        else await p;
+        return jsonResponse({ ok: true }, 202, cors);
+      }
+
+      if (request.method === 'GET' && pathname === '/api/pyq/search-logs') {
+        if (!checkRateLimit(request, 'read')) {
+          return jsonResponse({ error: 'Rate limit reached.' }, 429, cors);
+        }
+        if (!env?.PYQ_DB) {
+          return jsonResponse({ ok: false, error: 'PYQ_DB D1 binding is not configured.' }, 503, cors);
+        }
+        const limit = Number(url.searchParams.get('limit') || 100);
+        const source = String(url.searchParams.get('source') || '').trim();
+        const logs = await getSearchLogs(env.PYQ_DB, { limit, source });
+        return jsonResponse(logs, 200, cors);
+      }
+
       if (request.method === 'POST' && pathname === '/api/pyq/feedback') {
         if (!checkRateLimit(request, 'write')) {
           return jsonResponse({ error: 'Rate limit reached. Please wait a moment.' }, 429, cors);
@@ -630,6 +687,25 @@ export default {
         if (env?.PYQ_DB && mode === 'auto' && !useWebSearch && !hasImage && normQuery) {
           const hit = await getExactTopicSet(env.PYQ_DB, normQuery).catch(() => null);
           if (hit && hit.pills.length) {
+            const hitModel = hit.topic.last_model || hit.pills[0]?.model || 'gemini-helium';
+            const hitThinking = hit.topic.last_thinking_level || hit.pills[0]?.thinkingLevel || 'low';
+            const hitDecisionModel = hit.topic.last_decision_model || hit.pills.find((p) => p.decisionModel)?.decisionModel || '';
+            if (ctx?.waitUntil) {
+              ctx.waitUntil(
+                logSearchEntry(env.PYQ_DB, {
+                  query,
+                  normQuery,
+                  source: 'ai_popup',
+                  scope,
+                  resultCount: hit.pills.length,
+                  cacheHit: 1,
+                  model: hitModel,
+                  thinkingLevel: hitThinking,
+                  decisionModel: hitDecisionModel,
+                  hasImage: 0
+                }).catch(() => {})
+              );
+            }
             const payload = JSON.stringify({
               type: 'cache_hit',
               topic: {
@@ -640,7 +716,9 @@ export default {
                 hitCount: Number(hit.topic.hit_count || 1)
               },
               pills: hit.pills,
-              model: 'gemini-helium',
+              model: hitModel,
+              thinkingLevel: hitThinking,
+              decisionModel: hitDecisionModel,
               promptVersion: PYQ_PROMPT_VERSION
             }) + '\n';
             return new Response(payload, {
@@ -681,6 +759,25 @@ export default {
             neededSlots = SLOT_SPEC.filter((s) => !lockedSlotSet.has(s.slot));
 
             if (neededSlots.length === 0) {
+              const hitModel = current.topic.last_model || current.pills[0]?.model || 'gemini-helium';
+              const hitThinking = current.topic.last_thinking_level || current.pills[0]?.thinkingLevel || 'low';
+              const hitDecisionModel = current.topic.last_decision_model || current.pills.find((p) => p.decisionModel)?.decisionModel || '';
+              if (ctx?.waitUntil) {
+                ctx.waitUntil(
+                  logSearchEntry(env.PYQ_DB, {
+                    query,
+                    normQuery,
+                    source: 'ai_levelup',
+                    scope,
+                    resultCount: current.pills.length,
+                    cacheHit: 1,
+                    model: hitModel,
+                    thinkingLevel: hitThinking,
+                    decisionModel: hitDecisionModel,
+                    hasImage: 0
+                  }).catch(() => {})
+                );
+              }
               const payload = JSON.stringify({
                 type: 'cache_hit',
                 topic: {
@@ -691,7 +788,9 @@ export default {
                   hitCount: Number(current.topic.hit_count || 1)
                 },
                 pills: current.pills,
-                model: 'gemini-helium',
+                model: hitModel,
+                thinkingLevel: hitThinking,
+                decisionModel: hitDecisionModel,
                 promptVersion: PYQ_PROMPT_VERSION
               }) + '\n';
               return new Response(payload, {
@@ -808,6 +907,7 @@ export default {
             let emittedCount = 0;
             let fastEmittedCount = 0;
             let decisionsUsed = false;
+            let activeDecisionModel = '';
             const remainingSlots = [...neededSlots];
             const emittedPills = [];
             const reservePool = [];
@@ -833,23 +933,31 @@ export default {
               const task = (async () => {
                 if (!useRsiRank) {
                   const slot = tryClaimSlot(pillObj.tag) || remainingSlots.shift();
-                  if (slot) emitPill({ ...pillObj, rsiScore: null }, slot, true);
+                  if (slot) emitPill({ ...pillObj, model: safeModel, thinkingLevel, rsiScore: null, rankSource: 'model' }, slot, true);
                   return;
                 }
-                let scoreMeta = null;
+                let scoreObj = null;
                 try {
-                  scoreMeta = await scoreSinglePillWithRsiDecisions(env, query, pillObj, rsiContext, datasetCtx);
+                  scoreObj = await scoreSinglePillWithRsiDecisions(env, query, pillObj, rsiContext, datasetCtx);
                   decisionsUsed = true;
+                  if (scoreObj?.decisionModel) activeDecisionModel = scoreObj.decisionModel;
                 } catch {
-                  scoreMeta = null;
+                  scoreObj = null;
                 }
-                const score = scoreMeta ? scoreMeta.rsiScore : null;
+                const score = scoreObj ? scoreObj.rsiScore : null;
                 const scored = {
                   ...pillObj,
+                  model: safeModel,
+                  thinkingLevel,
                   rsiScore: score,
-                  datasetFit: scoreMeta?.datasetFit ?? null,
-                  datasetProb: scoreMeta?.datasetProb ?? null,
-                  inDataset: scoreMeta?.inDataset ?? null
+                  rsiTaste: scoreObj ? scoreObj.rsiTaste : null,
+                  rsiHl: scoreObj ? scoreObj.rsiHl : null,
+                  rsiAnchor: scoreObj ? scoreObj.rsiAnchor : null,
+                  datasetFit: scoreObj?.datasetFit ?? null,
+                  datasetProb: scoreObj?.datasetProb ?? null,
+                  inDataset: scoreObj?.inDataset ?? null,
+                  decisionModel: scoreObj?.decisionModel || '',
+                  rankSource: scoreObj ? 'decisions' : 'model'
                 };
                 // Fast-path: immediately stream high-scoring pills matching an open slot!
                 if (score !== null && score >= RSI_FAST_THRESHOLD && remainingSlots.length > 0) {
@@ -957,14 +1065,32 @@ export default {
                     lockedPills,
                     isLevelUp: isLevelUpRun,
                     model: safeModel,
-                    thinkingLevel
+                    thinkingLevel,
+                    decisionModel: activeDecisionModel
                   }).catch(() => {});
-                  if (ctx?.waitUntil) ctx.waitUntil(savePromise);
+                  const logPromise = logSearchEntry(env.PYQ_DB, {
+                    query: persistDisplayQuery,
+                    normQuery: persistNormQuery,
+                    source: hasImage ? 'ai_image' : (isLevelUpRun ? 'ai_levelup' : 'ai_popup'),
+                    scope,
+                    resultCount: lockedPills.length + newPills.length,
+                    cacheHit: 0,
+                    model: safeModel,
+                    thinkingLevel,
+                    decisionModel: activeDecisionModel,
+                    hasImage: hasImage ? 1 : 0
+                  }).catch(() => {});
+                  if (ctx?.waitUntil) {
+                    ctx.waitUntil(savePromise);
+                    ctx.waitUntil(logPromise);
+                  }
                 }
 
                 send({
                   type: 'done',
                   model: safeModel,
+                  thinkingLevel,
+                  decisionModel: activeDecisionModel,
                   promptVersion: PYQ_PROMPT_VERSION,
                   version: nextVersion,
                   query: persistDisplayQuery,
@@ -1024,11 +1150,32 @@ export default {
         if (env?.PYQ_DB && mode === 'auto' && !useWebSearch && !hasImage && normQuery) {
           const hit = await getExactTopicSet(env.PYQ_DB, normQuery).catch(() => null);
           if (hit && hit.pills.length) {
+            const hitModel = hit.topic.last_model || hit.pills[0]?.model || 'gemini-helium';
+            const hitThinking = hit.topic.last_thinking_level || hit.pills[0]?.thinkingLevel || 'low';
+            const hitDecisionModel = hit.topic.last_decision_model || hit.pills.find((p) => p.decisionModel)?.decisionModel || '';
+            if (ctx?.waitUntil) {
+              ctx.waitUntil(
+                logSearchEntry(env.PYQ_DB, {
+                  query,
+                  normQuery,
+                  source: 'ai_batch',
+                  scope,
+                  resultCount: hit.pills.length,
+                  cacheHit: 1,
+                  model: hitModel,
+                  thinkingLevel: hitThinking,
+                  decisionModel: hitDecisionModel,
+                  hasImage: 0
+                }).catch(() => {})
+              );
+            }
             return jsonResponse({
               ok: true,
               cached: true,
               version: Number(hit.topic.version || 1),
-              model: 'gemini-helium',
+              model: hitModel,
+              thinkingLevel: hitThinking,
+              decisionModel: hitDecisionModel,
               promptVersion: PYQ_PROMPT_VERSION,
               pills: hit.pills,
               citations: [],
@@ -1044,6 +1191,9 @@ export default {
 
         const thinkingLevel = resolveThinkingLevel(body?.thinkingLevel, 'low');
         const requestedModel = String(body?.modelOverride || 'gemini-helium').trim();
+        const useRsiRank = body?.useRsiRank !== false;
+        const datasetCtx = buildDatasetContext(body?.infoBankExcerpts, body?.existingPills, rsiContext);
+        const candidateCount = useRsiRank ? Math.min(12, 6 + RSI_CANDIDATE_OVERFETCH) : 6;
         const userPrompt = buildPyqVaPrompt({
           query,
           paperHint: scope,
@@ -1051,7 +1201,8 @@ export default {
           existingPills: body?.existingPills,
           useWebSearch,
           hasImage,
-          rsiContext
+          rsiContext,
+          candidateCount
         });
 
         const parts = img
@@ -1065,14 +1216,17 @@ export default {
           contents: [{ role: 'user', parts }],
           generationConfig: {
             temperature: 0.3,
-            maxOutputTokens: 2400
+            maxOutputTokens: candidateCount > 6 ? 3200 : 2400
           },
           ...(useWebSearch ? { tools: [{ google_search: {} }] } : {})
         };
 
         const { candidate, model } = await callGemini(env, requestedModel, geminiPayload, thinkingLevel);
         const text = extractText(candidate);
-        const rawPills = parseNdjsonPills(text);
+        const rawSlots = candidateCount > 6
+          ? Array.from({ length: candidateCount }, (_, i) => SLOT_SPEC[i % SLOT_SPEC.length])
+          : SLOT_SPEC;
+        const rawPills = parseNdjsonPills(text, rawSlots);
         if (!rawPills.length) {
           return jsonResponse({
             error: 'Gemini did not return valid structured VA pills. Please retry.',
@@ -1080,11 +1234,19 @@ export default {
           }, 502, cors);
         }
 
-        const pills = rawPills.map((p, idx) => ({
+        const rankedResult = useRsiRank && rawPills.length > 6
+          ? await rankCandidatesWithRsiDecisions(env, query, rawPills, SLOT_SPEC, rsiContext, datasetCtx)
+          : { pills: rawPills.slice(0, 6), ranked: false, decisionModel: '' };
+        const activeDecisionModel = rankedResult.decisionModel || '';
+
+        const pills = rankedResult.pills.map((p, idx) => ({
           id: makePillId(),
           slot_idx: Number.isInteger(p.slot_idx) ? p.slot_idx : idx,
           version: 1,
           status: 'neutral',
+          model,
+          thinkingLevel,
+          rankSource: p.rankSource || (p.rsiScore != null ? 'decisions' : 'model'),
           ...p
         }));
 
@@ -1098,7 +1260,22 @@ export default {
               scope,
               pills,
               model,
-              thinkingLevel
+              thinkingLevel,
+              decisionModel: activeDecisionModel
+            }).catch(() => {})
+          );
+          ctx.waitUntil(
+            logSearchEntry(env.PYQ_DB, {
+              query: persistDisplayQuery,
+              normQuery: persistNormQuery,
+              source: hasImage ? 'ai_image' : 'ai_batch',
+              scope,
+              resultCount: pills.length,
+              cacheHit: 0,
+              model,
+              thinkingLevel,
+              decisionModel: activeDecisionModel,
+              hasImage: hasImage ? 1 : 0
             }).catch(() => {})
           );
         }
@@ -1108,7 +1285,14 @@ export default {
           ? candidate.groundingMetadata.webSearchQueries.slice(0, 4)
           : [];
         const result = normalizePyqVaResult(pills, model, citations, searchQueries);
-        return jsonResponse({ ok: true, version: 1, ...result }, 200, cors);
+        return jsonResponse({
+          ok: true,
+          version: 1,
+          thinkingLevel,
+          decisionModel: activeDecisionModel,
+          rsiRanked: Boolean(rankedResult.ranked),
+          ...result
+        }, 200, cors);
       }
 
       return jsonResponse({ error: 'Not found' }, 404, cors);

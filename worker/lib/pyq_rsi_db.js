@@ -45,6 +45,12 @@ function nowIso() {
   return new Date().toISOString();
 }
 
+function nullableNum(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 function mapPillRow(row) {
   if (!row) return null;
   return {
@@ -57,20 +63,32 @@ function mapPillRow(row) {
     source: row.source || '',
     confidence: row.confidence || 'high',
     body: row.body,
-    status: row.status || 'neutral'
+    status: row.status || 'neutral',
+    model: row.model || 'gemini-helium',
+    thinkingLevel: row.thinking_level || 'low',
+    rsiScore: nullableNum(row.rsi_score),
+    decisionModel: row.decision_model || '',
+    rsiTaste: nullableNum(row.rsi_taste),
+    rsiHl: nullableNum(row.rsi_hl),
+    rsiAnchor: nullableNum(row.rsi_anchor),
+    rankSource: row.rank_source || 'model'
   };
 }
 
 export async function getExactTopicSet(db, normQuery, { bumpHit = true } = {}) {
   if (!db || !normQuery) return null;
   const topic = await db
-    .prepare('SELECT id, norm_query, display_query, scope, version, hit_count, created_at, updated_at FROM pyq_topics WHERE norm_query = ?')
+    .prepare(
+      'SELECT id, norm_query, display_query, scope, version, hit_count, last_model, last_thinking_level, last_decision_model, avg_rsi_score, created_at, updated_at FROM pyq_topics WHERE norm_query = ?'
+    )
     .bind(normQuery)
     .first();
   if (!topic) return null;
 
   const pillsRes = await db
-    .prepare('SELECT id, slot_idx, version, tag, role, title, source, confidence, body, status FROM pyq_pills WHERE topic_id = ? AND is_active = 1 ORDER BY slot_idx ASC')
+    .prepare(
+      'SELECT id, slot_idx, version, tag, role, title, source, confidence, body, status, model, thinking_level, rsi_score, decision_model, rsi_taste, rsi_hl, rsi_anchor, rank_source FROM pyq_pills WHERE topic_id = ? AND is_active = 1 ORDER BY slot_idx ASC'
+    )
     .bind(topic.id)
     .all();
   const pills = (pillsRes?.results || []).map(mapPillRow).filter(Boolean);
@@ -109,28 +127,30 @@ export async function retrieveRsiContext(db, query, excludeTopicId = null) {
     ? (async () => {
         try {
           const sql = excludeTopicId
-            ? `SELECT p.id, p.tag, p.role, p.title, p.source, p.body, p.status
+            ? `SELECT p.id, p.tag, p.role, p.title, p.source, p.body, p.status,
+                      p.rsi_score, p.model, p.decision_model, p.rank_source
                FROM pyq_pills_fts f
                JOIN pyq_pills p ON p.id = f.pill_id
                WHERE pyq_pills_fts MATCH ?
                  AND p.status != 'disliked'
                  AND p.is_active = 1
                  AND p.topic_id != ?
-               ORDER BY (CASE WHEN p.status = 'liked' THEN 0 ELSE 1 END), bm25(pyq_pills_fts)
-               LIMIT 4`
-            : `SELECT p.id, p.tag, p.role, p.title, p.source, p.body, p.status
+               ORDER BY (CASE WHEN p.status = 'liked' THEN 0 ELSE 1 END), COALESCE(p.rsi_score, 0) DESC, bm25(pyq_pills_fts)
+               LIMIT 12`
+            : `SELECT p.id, p.tag, p.role, p.title, p.source, p.body, p.status,
+                      p.rsi_score, p.model, p.decision_model, p.rank_source
                FROM pyq_pills_fts f
                JOIN pyq_pills p ON p.id = f.pill_id
                WHERE pyq_pills_fts MATCH ?
                  AND p.status != 'disliked'
                  AND p.is_active = 1
-               ORDER BY (CASE WHEN p.status = 'liked' THEN 0 ELSE 1 END), bm25(pyq_pills_fts)
-               LIMIT 4`;
+               ORDER BY (CASE WHEN p.status = 'liked' THEN 0 ELSE 1 END), COALESCE(p.rsi_score, 0) DESC, bm25(pyq_pills_fts)
+               LIMIT 12`;
           const stmt = excludeTopicId
             ? db.prepare(sql).bind(ftsQuery, excludeTopicId)
             : db.prepare(sql).bind(ftsQuery);
           const res = await stmt.all();
-          return res?.results || [];
+          return (res?.results || []).slice(0, 4);
         } catch {
           return [];
         }
@@ -142,12 +162,13 @@ export async function retrieveRsiContext(db, query, excludeTopicId = null) {
         try {
           const res = await db
             .prepare(
-              `SELECT p.id, p.tag, p.role, p.title, p.source, p.body, p.feedback_at
+              `SELECT p.id, p.tag, p.role, p.title, p.source, p.body, p.feedback_at,
+                      p.rsi_score, p.model, p.decision_model, p.rank_source
                FROM pyq_pills_fts f
                JOIN pyq_pills p ON p.id = f.pill_id
                WHERE pyq_pills_fts MATCH ?
                  AND p.status = 'liked'
-               ORDER BY bm25(pyq_pills_fts)
+               ORDER BY COALESCE(p.rsi_score, 0) DESC, p.feedback_at DESC, bm25(pyq_pills_fts)
                LIMIT 9`
             )
             .bind(ftsQuery)
@@ -191,10 +212,10 @@ export async function retrieveRsiContext(db, query, excludeTopicId = null) {
       missingTags.map((t) =>
         db
           .prepare(
-            `SELECT id, tag, role, title, source, body
+            `SELECT id, tag, role, title, source, body, rsi_score, model, decision_model, rank_source
              FROM pyq_pills
              WHERE status = 'liked' AND tag = ?
-             ORDER BY feedback_at DESC, created_at DESC
+             ORDER BY COALESCE(rsi_score, 0) DESC, feedback_at DESC, created_at DESC
              LIMIT 1`
           )
           .bind(t)
@@ -228,12 +249,23 @@ export async function persistGeneratedRun(db, {
   lockedPills = [],
   isLevelUp = false,
   model = 'gemini-helium',
-  thinkingLevel = 'low'
+  thinkingLevel = 'low',
+  decisionModel = ''
 }) {
   if (!db || !normQuery || !pills.length) return null;
   const ts = nowIso();
   const safeDisplay = String(displayQuery || normQuery).trim().slice(0, 400);
   const safeScope = String(scope || 'AUTO').trim().toUpperCase().slice(0, 16);
+  const safeModel = String(model || 'gemini-helium').trim();
+  const safeThinking = String(thinkingLevel || 'low').trim();
+  const safeDecisionModel = String(decisionModel || '').trim();
+
+  const numericScores = pills
+    .map((p) => nullableNum(p?.rsiScore))
+    .filter((n) => n !== null);
+  const avgRsiScore = numericScores.length
+    ? Number((numericScores.reduce((a, b) => a + b, 0) / numericScores.length).toFixed(3))
+    : null;
 
   const existing = await db
     .prepare('SELECT id, version FROM pyq_topics WHERE norm_query = ?')
@@ -250,8 +282,10 @@ export async function persistGeneratedRun(db, {
     nextVersion = Number(existing.version || 1) + 1;
     stmts.push(
       db
-        .prepare('UPDATE pyq_topics SET display_query = ?, scope = ?, version = ?, updated_at = ? WHERE id = ?')
-        .bind(safeDisplay, safeScope, nextVersion, ts, topicId)
+        .prepare(
+          'UPDATE pyq_topics SET display_query = ?, scope = ?, version = ?, last_model = ?, last_thinking_level = ?, last_decision_model = ?, avg_rsi_score = ?, updated_at = ? WHERE id = ?'
+        )
+        .bind(safeDisplay, safeScope, nextVersion, safeModel, safeThinking, safeDecisionModel, avgRsiScore, ts, topicId)
     );
 
     if (isLevelUp && lockedIds.size > 0) {
@@ -272,7 +306,7 @@ export async function persistGeneratedRun(db, {
         db
           .prepare(
             `UPDATE pyq_pills
-             SET version = ?, status = 'liked'
+             SET version = ?, status = 'liked', rank_source = 'user'
              WHERE topic_id = ? AND id IN (${placeholders})`
           )
           .bind(nextVersion, topicId, ...Array.from(lockedIds))
@@ -293,9 +327,9 @@ export async function persistGeneratedRun(db, {
   } else {
     const ins = await db
       .prepare(
-        'INSERT INTO pyq_topics (norm_query, display_query, scope, version, hit_count, created_at, updated_at) VALUES (?, ?, ?, 1, 1, ?, ?)'
+        'INSERT INTO pyq_topics (norm_query, display_query, scope, version, hit_count, last_model, last_thinking_level, last_decision_model, avg_rsi_score, created_at, updated_at) VALUES (?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?)'
       )
-      .bind(normQuery, safeDisplay, safeScope, ts, ts)
+      .bind(normQuery, safeDisplay, safeScope, safeModel, safeThinking, safeDecisionModel, avgRsiScore, ts, ts)
       .run();
     topicId = ins?.meta?.last_row_id;
     if (!topicId) {
@@ -312,12 +346,18 @@ export async function persistGeneratedRun(db, {
   for (const p of pills) {
     const pid = p.id || makePillId();
     const slotIdx = Number.isInteger(p.slot_idx) ? p.slot_idx : 0;
+    const rsiScore = nullableNum(p?.rsiScore);
+    const rsiTaste = nullableNum(p?.rsiTaste);
+    const rsiHl = nullableNum(p?.rsiHl);
+    const rsiAnchor = nullableNum(p?.rsiAnchor);
+    const pillDecisionModel = String(p?.decisionModel || (rsiScore !== null ? safeDecisionModel : '') || '').trim();
+    const rankSource = String(p?.rankSource || (rsiScore !== null ? 'decisions' : 'model')).trim();
     stmts.push(
       db
         .prepare(
           `INSERT OR REPLACE INTO pyq_pills
-           (id, topic_id, version, slot_idx, tag, role, title, source, confidence, body, model, thinking_level, status, is_active, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'neutral', 1, ?)`
+           (id, topic_id, version, slot_idx, tag, role, title, source, confidence, body, model, thinking_level, rsi_score, decision_model, rsi_taste, rsi_hl, rsi_anchor, rank_source, status, is_active, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'neutral', 1, ?)`
         )
         .bind(
           pid,
@@ -330,8 +370,14 @@ export async function persistGeneratedRun(db, {
           String(p.source || ''),
           String(p.confidence || 'high'),
           String(p.body || ''),
-          String(model || 'gemini-helium'),
-          String(thinkingLevel || 'low'),
+          String(p.model || safeModel),
+          String(p.thinkingLevel || safeThinking),
+          rsiScore,
+          pillDecisionModel,
+          rsiTaste,
+          rsiHl,
+          rsiAnchor,
+          rankSource,
           ts
         )
     );
@@ -372,7 +418,19 @@ export async function recordPillFeedback(db, pillId, nextStatus) {
 
   const ts = nowIso();
   await db.batch([
-    db.prepare('UPDATE pyq_pills SET status = ?, feedback_at = ? WHERE id = ?').bind(status, ts, id),
+    db
+      .prepare(
+        `UPDATE pyq_pills
+         SET status = ?,
+             rank_source = CASE
+               WHEN ? = 'liked' THEN 'user'
+               WHEN rsi_score IS NOT NULL THEN 'decisions'
+               ELSE 'model'
+             END,
+             feedback_at = ?
+         WHERE id = ?`
+      )
+      .bind(status, status, ts, id),
     db
       .prepare(
         `UPDATE rsi_profile
@@ -490,7 +548,7 @@ export async function distillTastePlaybook(env, db, callGeminiFn) {
     `\nDISLIKED PILLS (${disliked.length}):\n${disliked.length ? fmt(disliked) : '(none yet)'}`
   ].join('\n');
 
-  const { candidate } = await callGeminiFn(
+  const { candidate, model: usedModel } = await callGeminiFn(
     env,
     'gemini-helium',
     {
@@ -511,6 +569,7 @@ export async function distillTastePlaybook(env, db, callGeminiFn) {
   const playbookText = rawText.slice(0, 1200);
   const nextVer = Number(profile?.playbook_version || 0) + 1;
   const totalLikes = Number(profile?.total_likes || liked.length);
+  const distillModel = String(usedModel || 'gemini-helium').trim();
   const ts = nowIso();
 
   await db.batch([
@@ -523,18 +582,104 @@ export async function distillTastePlaybook(env, db, callGeminiFn) {
       .bind(nextVer, playbookText, totalLikes, ts),
     db
       .prepare(
-        `INSERT INTO rsi_distill_log (playbook_version, liked_sample_count, disliked_sample_count, playbook_text, created_at)
-         VALUES (?, ?, ?, ?, ?)`
+        `INSERT INTO rsi_distill_log (playbook_version, liked_sample_count, disliked_sample_count, playbook_text, model, thinking_level, created_at)
+         VALUES (?, ?, ?, ?, ?, 'medium', ?)`
       )
-      .bind(nextVer, liked.length, disliked.length, playbookText, ts)
+      .bind(nextVer, liked.length, disliked.length, playbookText, distillModel, ts)
   ]);
 
-  return { playbookVersion: nextVer, playbookText };
+  return { playbookVersion: nextVer, playbookText, model: distillModel, thinkingLevel: 'medium' };
+}
+
+export async function logSearchEntry(db, entry = {}) {
+  if (!db) return { ok: false, error: 'D1 not configured' };
+  const query = String(entry?.query || '').trim().slice(0, 400);
+  if (!query) return { ok: false, skipped: true };
+
+  const scope = String(entry?.scope || 'ALL').trim().toUpperCase().slice(0, 16) || 'ALL';
+  const source = String(entry?.source || 'vault_search').trim().slice(0, 32) || 'vault_search';
+  const normQuery = String(entry?.normQuery || '').trim() || normalizeQuery(query, scope);
+  const rawCount = entry?.resultCount;
+  const resultCount =
+    rawCount !== null && rawCount !== undefined && rawCount !== '' && Number.isFinite(Number(rawCount))
+      ? Math.max(0, Math.round(Number(rawCount)))
+      : null;
+  const cacheHit = entry?.cacheHit ? 1 : 0;
+  const hasImage = entry?.hasImage ? 1 : 0;
+  const model = String(entry?.model || '').trim().slice(0, 64);
+  const thinkingLevel = String(entry?.thinkingLevel || '').trim().slice(0, 16);
+  const decisionModel = String(entry?.decisionModel || '').trim().slice(0, 64);
+  const ts = nowIso();
+
+  await db
+    .prepare(
+      `INSERT INTO search_logs
+       (query, norm_query, source, scope, result_count, cache_hit, model, thinking_level, decision_model, has_image, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(query, normQuery, source, scope, resultCount, cacheHit, model, thinkingLevel, decisionModel, hasImage, ts)
+    .run();
+
+  return { ok: true };
+}
+
+export async function getSearchLogs(db, { limit = 100, source = '' } = {}) {
+  if (!db) return { ok: false, error: 'D1 not configured' };
+  const safeLimit = Math.min(500, Math.max(1, Math.round(Number(limit) || 100)));
+  const cleanSource = String(source || '').trim();
+
+  const recentPromise = cleanSource
+    ? db
+        .prepare(
+          'SELECT id, query, norm_query, source, scope, result_count, cache_hit, model, thinking_level, decision_model, has_image, created_at FROM search_logs WHERE source = ? ORDER BY id DESC LIMIT ?'
+        )
+        .bind(cleanSource, safeLimit)
+        .all()
+    : db
+        .prepare(
+          'SELECT id, query, norm_query, source, scope, result_count, cache_hit, model, thinking_level, decision_model, has_image, created_at FROM search_logs ORDER BY id DESC LIMIT ?'
+        )
+        .bind(safeLimit)
+        .all();
+
+  const topPromise = cleanSource
+    ? db
+        .prepare(
+          `SELECT norm_query, source, MAX(query) AS sample_query, COUNT(*) AS count,
+                  SUM(cache_hit) AS cache_hits, MAX(created_at) AS last_seen_at
+           FROM search_logs
+           WHERE source = ? AND norm_query != ''
+           GROUP BY norm_query, source
+           ORDER BY count DESC, last_seen_at DESC
+           LIMIT 50`
+        )
+        .bind(cleanSource)
+        .all()
+    : db
+        .prepare(
+          `SELECT norm_query, source, MAX(query) AS sample_query, COUNT(*) AS count,
+                  SUM(cache_hit) AS cache_hits, MAX(created_at) AS last_seen_at
+           FROM search_logs
+           WHERE norm_query != ''
+           GROUP BY norm_query, source
+           ORDER BY count DESC, last_seen_at DESC
+           LIMIT 50`
+        )
+        .all();
+
+  const [recentRes, topRes] = await Promise.all([recentPromise, topPromise]);
+  return {
+    ok: true,
+    count: (recentRes?.results || []).length,
+    sourceFilter: cleanSource || null,
+    recent: recentRes?.results || [],
+    topQueries: topRes?.results || []
+  };
 }
 
 export async function inspectRsiState(db) {
   if (!db) return { ok: false, error: 'D1 not configured' };
-  const [profile, countsRes, logsRes, topicsRes] = await Promise.all([
+  const [profile, countsRes, logsRes, topicsRes, topRankedRes, recentSearchesRes, topSearchesRes] = await Promise.all([
     db.prepare('SELECT * FROM rsi_profile WHERE id = 1').first(),
     db
       .prepare(
@@ -544,33 +689,62 @@ export async function inspectRsiState(db) {
            (SELECT COUNT(*) FROM pyq_pills WHERE is_active = 1) AS activePills,
            (SELECT COUNT(*) FROM pyq_pills WHERE status = 'liked') AS liked,
            (SELECT COUNT(*) FROM pyq_pills WHERE status = 'disliked') AS disliked,
-           (SELECT COUNT(*) FROM pyq_pills WHERE status = 'neutral') AS neutral`
+           (SELECT COUNT(*) FROM pyq_pills WHERE status = 'neutral') AS neutral,
+           (SELECT COUNT(*) FROM search_logs) AS searchLogs`
       )
       .first(),
     db
-      .prepare('SELECT playbook_version, liked_sample_count, disliked_sample_count, playbook_text, created_at FROM rsi_distill_log ORDER BY id DESC LIMIT 5')
+      .prepare('SELECT playbook_version, liked_sample_count, disliked_sample_count, playbook_text, model, thinking_level, created_at FROM rsi_distill_log ORDER BY id DESC LIMIT 5')
       .all(),
     db
-      .prepare('SELECT id, norm_query, display_query, scope, version, hit_count, updated_at FROM pyq_topics ORDER BY updated_at DESC LIMIT 12')
+      .prepare('SELECT id, norm_query, display_query, scope, version, hit_count, last_model, last_thinking_level, last_decision_model, avg_rsi_score, updated_at FROM pyq_topics ORDER BY updated_at DESC LIMIT 12')
+      .all(),
+    db
+      .prepare(
+        `SELECT id, tag, title, status, rank_source, rsi_score, model, thinking_level, decision_model
+         FROM pyq_pills
+         WHERE is_active = 1
+         ORDER BY (CASE WHEN status = 'liked' THEN 0 ELSE 1 END), COALESCE(rsi_score, 0) DESC, created_at DESC
+         LIMIT 12`
+      )
+      .all(),
+    db
+      .prepare(
+        'SELECT id, query, norm_query, source, scope, result_count, cache_hit, model, thinking_level, decision_model, has_image, created_at FROM search_logs ORDER BY id DESC LIMIT 30'
+      )
+      .all(),
+    db
+      .prepare(
+        `SELECT norm_query, source, MAX(query) AS sample_query, COUNT(*) AS count, MAX(created_at) AS last_seen_at
+         FROM search_logs
+         WHERE norm_query != ''
+         GROUP BY norm_query, source
+         ORDER BY count DESC, last_seen_at DESC
+         LIMIT 15`
+      )
       .all()
   ]);
 
   return {
     ok: true,
     profile: profile || {},
-    counts: countsRes || { topics: 0, pills: 0, activePills: 0, liked: 0, disliked: 0, neutral: 0 },
+    counts: countsRes || { topics: 0, pills: 0, activePills: 0, liked: 0, disliked: 0, neutral: 0, searchLogs: 0 },
     recentDistillLogs: logsRes?.results || [],
-    recentTopics: topicsRes?.results || []
+    recentTopics: topicsRes?.results || [],
+    topRankedPills: topRankedRes?.results || [],
+    recentSearches: recentSearchesRes?.results || [],
+    topSearchQueries: topSearchesRes?.results || []
   };
 }
 
 export async function exportRsiDataset(db) {
   if (!db) return { ok: false, error: 'D1 not configured' };
-  const [profile, topicsRes, pillsRes, logsRes] = await Promise.all([
+  const [profile, topicsRes, pillsRes, logsRes, searchLogsRes] = await Promise.all([
     db.prepare('SELECT * FROM rsi_profile WHERE id = 1').first(),
     db.prepare('SELECT * FROM pyq_topics ORDER BY id ASC').all(),
     db.prepare('SELECT * FROM pyq_pills ORDER BY topic_id ASC, version ASC, slot_idx ASC').all(),
-    db.prepare('SELECT * FROM rsi_distill_log ORDER BY id ASC').all()
+    db.prepare('SELECT * FROM rsi_distill_log ORDER BY id ASC').all(),
+    db.prepare('SELECT * FROM search_logs ORDER BY id ASC').all()
   ]);
   return {
     ok: true,
@@ -578,6 +752,7 @@ export async function exportRsiDataset(db) {
     profile: profile || {},
     topics: topicsRes?.results || [],
     pills: pillsRes?.results || [],
-    distillLogs: logsRes?.results || []
+    distillLogs: logsRes?.results || [],
+    searchLogs: searchLogsRes?.results || []
   };
 }

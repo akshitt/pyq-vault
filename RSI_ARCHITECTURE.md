@@ -24,12 +24,13 @@ flowchart LR
     DIST --> PLAY[(rsi_profile + rsi_distill_log)]
 ```
 
-## Database Schema (`worker/migrations/0001_pyq_rsi.sql`)
-1. `pyq_topics`: canonical `norm_query` (UNIQUE), `display_query`, `scope`, `version` (`v1 -> v2 -> ...`), `hit_count`, timestamps.
-2. `pyq_pills`: individual pills (`id`, `topic_id`, `version`, `slot_idx 0..5`, `tag`, `role`, `title`, `source`, `confidence`, `body`, `model`, `thinking_level`, `status: 'neutral'|'liked'|'disliked'`, `is_active`, `created_at`, `feedback_at`).
+## Database Schema (`worker/migrations/0001_pyq_rsi.sql` + `0002_decisions_and_search_logs.sql`)
+1. `pyq_topics`: canonical `norm_query` (UNIQUE), `display_query`, `scope`, `version` (`v1 -> v2 -> ...`), `hit_count`, `last_model`, `last_thinking_level`, `last_decision_model`, `avg_rsi_score`, timestamps.
+2. `pyq_pills`: individual pills (`id`, `topic_id`, `version`, `slot_idx 0..5`, `tag`, `role`, `title`, `source`, `confidence`, `body`, `model`, `thinking_level`, `rsi_score`, `decision_model`, `rsi_taste`, `rsi_hl`, `rsi_anchor`, `rank_source: 'user'|'decisions'|'model'`, `status: 'neutral'|'liked'|'disliked'`, `is_active`, `created_at`, `feedback_at`). Indexed on `(is_active, status, rsi_score DESC)` so top user-liked and Decisions-ranked entries are prioritized for FTS5 reuse.
 3. `pyq_pills_fts`: SQLite **FTS5** virtual table (`tokenize = 'porter unicode61'`) over `(pill_id, query_text, title, source, body)`.
 4. `rsi_profile`: singleton (`id = 1`) holding `playbook_version`, `playbook_text`, `likes_at_last_distill`, `total_likes`, `total_dislikes`, `total_runs`.
-5. `rsi_distill_log`: append-only audit log of every distilled Taste Playbook revision.
+5. `rsi_distill_log`: append-only audit log of every distilled Taste Playbook revision, including `model` and `thinking_level`.
+6. `search_logs`: silent background telemetry table logging every vault search (`vault_search`) and AI generation/cache hit (`ai_popup`, `ai_levelup`, `ai_image`, `ai_batch`) with `query`, `norm_query`, `scope`, `result_count`, `cache_hit`, `model`, `thinking_level`, `decision_model`, `has_image`, `created_at`. Never displayed in the UI; read via `GET /api/pyq/search-logs` or `GET /api/pyq/rsi/export`.
 
 ## Core Algorithms
 1. **FTS5 Sanitization & Memory Weighting (`retrieveRsiContext`):**
@@ -58,9 +59,11 @@ flowchart LR
 ## API Contract Summary
 | Method & Path | Purpose |
 | :--- | :--- |
-| `POST /api/pyq/va-pills-stream` | NDJSON live stream (`auto` instant D1 hit, `levelup` selective slots, `fresh`, optional `imageBase64`) |
-| `POST /api/pyq/va-pills` | Non-streaming JSON fallback with identical RSI logic |
-| `POST /api/pyq/feedback` | Toggle pill `liked` / `neutral` / `disliked`; triggers background distillation every 5 likes |
+| `POST /api/pyq/va-pills-stream` | NDJSON live stream (`auto` instant D1 hit with stored models/scores, `levelup` selective slots, `fresh`, optional `imageBase64`, Decisions scoring) |
+| `POST /api/pyq/va-pills` | Non-streaming JSON fallback with identical RSI & Decisions ranking logic |
+| `POST /api/pyq/feedback` | Toggle pill `liked` / `neutral` / `disliked` (updates `rank_source`); triggers background distillation every 5 likes |
 | `POST /api/pyq/session-close` | Batch implicit-dislike for unliked `neutral` pills |
-| `GET /api/pyq/rsi/inspect` | Read-only profile, counts, recent topics & playbook distill log |
-| `GET /api/pyq/rsi/export` | Full JSON backup download (`pyq_vault_rsi_dataset.json`) |
+| `POST /api/pyq/search-log` | Silent background logger for vault searches (returns 202, zero UI surface) |
+| `GET /api/pyq/search-logs` | Read-only recent + top aggregated search entries (`?limit=&source=`) for LLM coders |
+| `GET /api/pyq/rsi/inspect` | Read-only profile, counts, top ranked pills, recent/top searches, recent topics & playbook distill log |
+| `GET /api/pyq/rsi/export` | Full JSON backup download (`pyq_vault_rsi_dataset.json`, including `searchLogs`) |

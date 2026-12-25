@@ -2098,6 +2098,7 @@ function renderListView(root) {
     });
     title = `Search: "${state.search.trim()}"`;
     desc = `Showing matching UPSC & UPPSC Mains PYQs (2018–2026) across all 5 papers and 68 syllabus topics.`;
+    scheduleVaultSearchLog(state.search.trim(), baseList.length);
   } else if (state.listScope === "topic" && state.topicId && TOPIC_INDEX[state.topicId]) {
     const info = TOPIC_INDEX[state.topicId];
     paper = info.paper; sub = info.subject; tp = info.topic;
@@ -2356,7 +2357,7 @@ function init() {
     });
   });
 
-  // Search input
+  // Search input (silent background logging; zero UI change)
   const searchInp = document.getElementById("searchInput");
   searchInp.addEventListener("input", (e) => {
     state.search = e.target.value;
@@ -2371,6 +2372,13 @@ function init() {
     }
     render();
   });
+  searchInp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") flushVaultSearchLog();
+  });
+  searchInp.addEventListener("blur", () => {
+    flushVaultSearchLog();
+  });
+  window.addEventListener("pagehide", flushVaultSearchLog);
 
   // Settings popover
   const pop = document.getElementById("settingsPopover");
@@ -2806,6 +2814,66 @@ async function attachImageFile(file) {
   }
 }
 
+let _searchLogTimer = null;
+let _pendingSearchLog = null;
+let _lastLoggedSearchKey = "";
+
+function sendVaultSearchLog(entry) {
+  if (!entry || !entry.query || entry.query.length < 2) return;
+  const key = `${entry.scope}::${entry.query.toLowerCase()}`;
+  if (key === _lastLoggedSearchKey) return;
+  _lastLoggedSearchKey = key;
+  try {
+    fetch(`${GEMINI_API_BASE}/api/pyq/search-log`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        query: entry.query,
+        source: "vault_search",
+        scope: entry.scope,
+        resultCount: entry.resultCount
+      }),
+      keepalive: true
+    }).catch(() => {});
+  } catch (e) {}
+}
+
+function flushVaultSearchLog() {
+  if (_searchLogTimer) {
+    clearTimeout(_searchLogTimer);
+    _searchLogTimer = null;
+  }
+  if (_pendingSearchLog) {
+    const entry = _pendingSearchLog;
+    _pendingSearchLog = null;
+    sendVaultSearchLog(entry);
+  }
+}
+
+function scheduleVaultSearchLog(query, resultCount) {
+  const q = String(query || "").trim();
+  if (q.length < 2) {
+    if (_searchLogTimer) {
+      clearTimeout(_searchLogTimer);
+      _searchLogTimer = null;
+    }
+    _pendingSearchLog = null;
+    return;
+  }
+  _pendingSearchLog = {
+    query: q,
+    scope: state.examFilter || "ALL",
+    resultCount: Number.isFinite(Number(resultCount)) ? Number(resultCount) : null
+  };
+  if (_searchLogTimer) clearTimeout(_searchLogTimer);
+  _searchLogTimer = setTimeout(() => {
+    _searchLogTimer = null;
+    const entry = _pendingSearchLog;
+    _pendingSearchLog = null;
+    sendVaultSearchLog(entry);
+  }, 1400);
+}
+
 function flushImplicitDislikes() {
   const s = gmState.session;
   if (!s || s.flushed || !Array.isArray(s.pills) || !s.pills.length) return;
@@ -3017,6 +3085,9 @@ async function runGeminiGenerate(queryOverride, mode = "auto") {
     const collectedPills = [];
     let version = mode === "levelup" ? Number(prevResult?.version || 1) + 1 : 1;
     let resolvedQuery = query;
+    let resolvedModel = GEMINI_MODEL;
+    let resolvedThinking = think;
+    let resolvedDecisionModel = "";
     let citations = [];
     let searchQueries = [];
     let cacheHit = false;
@@ -3046,6 +3117,9 @@ async function runGeminiGenerate(queryOverride, mode = "auto") {
             cacheHit = true;
             version = Number(ev.topic?.version || 1);
             resolvedQuery = ev.topic?.query || query;
+            if (ev.model) resolvedModel = ev.model;
+            if (ev.thinkingLevel) resolvedThinking = ev.thinkingLevel;
+            if (ev.decisionModel) resolvedDecisionModel = ev.decisionModel;
             (ev.pills || []).forEach(p => {
               const s = Number.isInteger(p.slot_idx) ? p.slot_idx : collectedPills.length;
               slotMap[s] = p;
@@ -3075,6 +3149,9 @@ async function runGeminiGenerate(queryOverride, mode = "auto") {
           } else if (ev.type === "done") {
             version = Number(ev.version || version);
             if (ev.query) resolvedQuery = ev.query;
+            if (ev.model) resolvedModel = ev.model;
+            if (ev.thinkingLevel) resolvedThinking = ev.thinkingLevel;
+            if (ev.decisionModel) resolvedDecisionModel = ev.decisionModel;
             citations = ev.citations || [];
             searchQueries = ev.searchQueries || [];
           } else if (ev.type === "error") {
@@ -3096,11 +3173,12 @@ async function runGeminiGenerate(queryOverride, mode = "auto") {
       scope: gmState.scope,
       version,
       useWebSearch: gmState.useWebSearch,
-      thinkingLevel: think,
+      thinkingLevel: resolvedThinking,
+      decisionModel: resolvedDecisionModel,
       pills: finalPills,
       citations,
       searchQueries,
-      model: GEMINI_MODEL,
+      model: resolvedModel,
       generatedAt: new Date().toISOString(),
       elapsedMs,
       cached: cacheHit,
