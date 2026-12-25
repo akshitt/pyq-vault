@@ -1,7 +1,7 @@
 // PYQ Vault — Cloudflare D1 (SQLite + FTS5) Recursive Self-Improvement Store
 // Manages exact-match caching, FTS5 cross-topic memory, tag-balanced liked
-// few-shots, disliked anti-patterns, selective Level-Up lineage, implicit
-// close-to-dislike feedback, and background Taste Playbook distillation.
+// few-shots, disliked anti-patterns, selective Level-Up lineage, and
+// background Taste Playbook distillation.
 // Never stores images or secrets.
 
 const FTS_STOPWORDS = new Set([
@@ -289,18 +289,16 @@ export async function persistGeneratedRun(db, {
     );
 
     if (isLevelUp && lockedIds.size > 0) {
-      // Mark all currently active pills NOT in lockedIds as inactive (and implicit disliked if neutral)
+      // Mark all currently active pills NOT in lockedIds as inactive (leave status unchanged — no implicit dislike)
       const placeholders = Array.from(lockedIds).map(() => '?').join(', ');
       stmts.push(
         db
           .prepare(
             `UPDATE pyq_pills
-             SET is_active = 0,
-                 status = CASE WHEN status = 'neutral' THEN 'disliked' ELSE status END,
-                 feedback_at = COALESCE(feedback_at, ?)
+             SET is_active = 0
              WHERE topic_id = ? AND is_active = 1 AND id NOT IN (${placeholders})`
           )
-          .bind(ts, topicId, ...Array.from(lockedIds))
+          .bind(topicId, ...Array.from(lockedIds))
       );
       stmts.push(
         db
@@ -316,12 +314,10 @@ export async function persistGeneratedRun(db, {
         db
           .prepare(
             `UPDATE pyq_pills
-             SET is_active = 0,
-                 status = CASE WHEN status = 'neutral' THEN 'disliked' ELSE status END,
-                 feedback_at = COALESCE(feedback_at, ?)
+             SET is_active = 0
              WHERE topic_id = ? AND is_active = 1`
           )
-          .bind(ts, topicId)
+          .bind(topicId)
       );
     }
   } else {
@@ -461,43 +457,9 @@ export async function recordPillFeedback(db, pillId, nextStatus) {
   };
 }
 
-export async function recordSessionCloseDislikes(db, unlikedPillIds = []) {
-  if (!db) return { ok: false, error: 'D1 not configured' };
-  const cleanIds = Array.from(
-    new Set(
-      (Array.isArray(unlikedPillIds) ? unlikedPillIds : [])
-        .map((x) => String(x || '').trim())
-        .filter((x) => x.length >= 4 && x.length <= 48)
-    )
-  ).slice(0, 24);
-
-  if (!cleanIds.length) return { ok: true, updated: 0 };
-
-  const ts = nowIso();
-  const placeholders = cleanIds.map(() => '?').join(', ');
-  const res = await db
-    .prepare(
-      `UPDATE pyq_pills
-       SET status = 'disliked', feedback_at = ?
-       WHERE id IN (${placeholders}) AND status = 'neutral'`
-    )
-    .bind(ts, ...cleanIds)
-    .run();
-
-  const updated = Number(res?.meta?.changes || 0);
-  if (updated > 0) {
-    await db
-      .prepare(
-        `UPDATE rsi_profile
-         SET total_dislikes = (SELECT COUNT(*) FROM pyq_pills WHERE status = 'disliked'),
-             updated_at = ?
-         WHERE id = 1`
-      )
-      .bind(ts)
-      .run();
-  }
-
-  return { ok: true, updated };
+export async function recordSessionCloseDislikes() {
+  // Implicit close-to-dislike removed: unliked pills stay neutral.
+  return { ok: true, updated: 0, disabled: true };
 }
 
 export async function distillTastePlaybook(env, db, callGeminiFn) {

@@ -18,7 +18,6 @@ import {
   retrieveRsiContext,
   persistGeneratedRun,
   recordPillFeedback,
-  recordSessionCloseDislikes,
   distillTastePlaybook,
   logSearchEntry,
   getSearchLogs,
@@ -645,16 +644,8 @@ export default {
       }
 
       if (request.method === 'POST' && pathname === '/api/pyq/session-close') {
-        if (!checkRateLimit(request, 'write')) {
-          return jsonResponse({ error: 'Rate limit reached. Please wait a moment.' }, 429, cors);
-        }
-        if (!env?.PYQ_DB) {
-          return jsonResponse({ ok: false, error: 'PYQ_DB D1 binding is not configured.' }, 503, cors);
-        }
-        const body = await readJsonBody(request);
-        const ids = Array.isArray(body?.unlikedPillIds) ? body.unlikedPillIds : [];
-        const res = await recordSessionCloseDislikes(env.PYQ_DB, ids);
-        return jsonResponse(res, 200, cors);
+        // Legacy no-op: implicit dislike-by-default removed; unliked pills stay neutral.
+        return jsonResponse({ ok: true, updated: 0, disabled: true }, 200, cors);
       }
 
       if (request.method === 'POST' && pathname === '/api/pyq/va-pills-stream') {

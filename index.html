@@ -2874,30 +2874,6 @@ function scheduleVaultSearchLog(query, resultCount) {
   }, 1400);
 }
 
-function flushImplicitDislikes() {
-  const s = gmState.session;
-  if (!s || s.flushed || !Array.isArray(s.pills) || !s.pills.length) return;
-  const hasAnyLike = s.pills.some(p => p && p.status === "liked");
-  const dwellMs = Date.now() - Number(s.renderedAt || 0);
-  if (!hasAnyLike && dwellMs < 2000) return;
-
-  const unlikedPillIds = s.pills
-    .filter(p => p && p.id && p.status !== "liked")
-    .map(p => p.id);
-
-  s.flushed = true;
-  if (!unlikedPillIds.length) return;
-
-  try {
-    fetch(`${GEMINI_API_BASE}/api/pyq/session-close`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ unlikedPillIds }),
-      keepalive: true
-    }).catch(() => {});
-  } catch (e) {}
-}
-
 function togglePillLike(pillId, cardEl, btnEl) {
   const r = gmState.result;
   if (!r || !Array.isArray(r.pills)) return;
@@ -2947,7 +2923,6 @@ function openGeminiModal(prefill) {
 }
 
 function closeGeminiModal() {
-  flushImplicitDislikes();
   const backdrop = document.getElementById("geminiModalBackdrop");
   gmState.open = false;
   backdrop.classList.remove("open");
@@ -3020,11 +2995,6 @@ async function runGeminiGenerate(queryOverride, mode = "auto") {
     showToast("Enter a topic or attach an image");
     inp.focus();
     return;
-  }
-
-  // If moving to a different query (not Level Up on same set), flush unliked dislikes from prior run
-  if (mode !== "levelup") {
-    flushImplicitDislikes();
   }
 
   const prevResult = gmState.result;
@@ -3454,8 +3424,6 @@ function bindGeminiUi() {
     renderGeminiBody();
     updateGmLevelUpVisibility();
   });
-
-  window.addEventListener("pagehide", flushImplicitDislikes);
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && gmState.open) {

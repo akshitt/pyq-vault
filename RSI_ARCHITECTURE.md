@@ -19,7 +19,6 @@ flowchart LR
     GEM --> UI["Popup Grid (Like heart icon only)"]
     GEM -. "ctx.waitUntil (0ms)" .-> SAVE[(D1 pyq_topics + pyq_pills + FTS5)]
     UI -- "Tap Like" --> FB["POST /api/pyq/feedback<br/>status = 'liked'"]
-    UI -- "Close popup / new query" --> CL["POST /api/pyq/session-close<br/>(keepalive) neutral -> 'disliked'"]
     FB -. "Every 5 new likes (bg)" .-> DIST["distillTastePlaybook()<br/>Helium Med -> rsi_profile"]
     DIST --> PLAY[(rsi_profile + rsi_distill_log)]
 ```
@@ -41,10 +40,9 @@ flowchart LR
    - Also injects up to **2 most recent `disliked` pills** as negative anti-patterns.
 3. **Selective Level-Up (`mode: 'levelup'`):**
    - Locks all `liked` pills in their exact `slot_idx` positions (`0..5`).
-   - Sends only the remaining `K = 6 - lockedCount` unliked slot specs to Gemini Helium, marks old unliked pills `is_active = 0` (implicit `disliked` if still `neutral`), inserts replacement pills at `version = prev + 1`, and renders a subtle `vN` badge in the header when `version > 1`.
-4. **Implicit Close-to-Dislike Guardrail:**
-   - On popup close, `pagehide`, or switching to a new query, `flushImplicitDislikes()` fires `POST /api/pyq/session-close` with `keepalive: true` **only if** the user liked ≥1 pill in that run **or** viewed the completed pills for `>= 2000ms`.
-   - Server SQL updates `WHERE id IN (...) AND status = 'neutral'` so a liked pill is never overwritten.
+   - Sends only the remaining `K = 6 - lockedCount` unliked slot specs to Gemini Helium, marks old unliked pills `is_active = 0` (leaving `neutral` status untouched — no implicit dislike), inserts replacement pills at `version = prev + 1`, and renders a subtle `vN` badge in the header when `version > 1`.
+4. **No Implicit / Default Dislike:**
+   - Closing the popup, navigating away, running a new query, or leveling up leaves unliked pills `neutral`. `POST /api/pyq/session-close` is kept as a legacy no-op returning `{ ok: true, updated: 0, disabled: true }` for cached clients.
 5. **Background Taste Playbook Distillation (`distillTastePlaybook`):**
    - Triggered inside `ctx.waitUntil()` whenever `total_likes >= 5` and `(total_likes - likes_at_last_distill) >= 5`.
    - Compares up to 18 recent `liked` vs 18 recent `disliked` pills on `gemini-helium` (`thinkingLevel: "medium"`) and outputs **6–8 imperative bullet rules** (≤150 words) appended dynamically via `buildSystemInstruction(playbookText)`.
@@ -62,7 +60,7 @@ flowchart LR
 | `POST /api/pyq/va-pills-stream` | NDJSON live stream (`auto` instant D1 hit with stored models/scores, `levelup` selective slots, `fresh`, optional `imageBase64`, Decisions scoring) |
 | `POST /api/pyq/va-pills` | Non-streaming JSON fallback with identical RSI & Decisions ranking logic |
 | `POST /api/pyq/feedback` | Toggle pill `liked` / `neutral` / `disliked` (updates `rank_source`); triggers background distillation every 5 likes |
-| `POST /api/pyq/session-close` | Batch implicit-dislike for unliked `neutral` pills |
+| `POST /api/pyq/session-close` | Legacy no-op (implicit close-to-dislike removed; returns `{ ok: true, updated: 0, disabled: true }`) |
 | `POST /api/pyq/search-log` | Silent background logger for vault searches (returns 202, zero UI surface) |
 | `GET /api/pyq/search-logs` | Read-only recent + top aggregated search entries (`?limit=&source=`) for LLM coders |
 | `GET /api/pyq/rsi/inspect` | Read-only profile, counts, top ranked pills, recent/top searches, recent topics & playbook distill log |

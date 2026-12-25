@@ -23,7 +23,7 @@ Cloud-only single-page Mains PYQ browser & Gemini VA Pill generator (vanilla HTM
 - **Silent Search Telemetry (LLM coder only):** every vault search (`#searchInput`, debounced 1.4s + Enter/blur/pagehide) and AI generation/cache hit is silently logged in D1 `search_logs` with zero UI indicators. Inspect via `GET /api/pyq/search-logs` or `GET /api/pyq/rsi/inspect`.
 - **Endpoints:** `POST /api/pyq/va-pills-stream` (NDJSON live streaming, `auto|levelup|fresh`, optional ephemeral `imageBase64`), `POST /api/pyq/va-pills` (batch fallback with Decisions ranking), `POST /api/pyq/feedback`, `POST /api/pyq/session-close`, `POST /api/pyq/search-log`, `GET /api/pyq/search-logs`, `GET /api/pyq/rsi/inspect`, `GET /api/pyq/rsi/export`, `GET /api/pyq/config`.
 - **Model:** `gemini-helium` (`Low` default, `Med` toggle inside popup).
-- **Feedback & UX:** minimal Like heart icon per card (closing popup marks unliked neutral pills `disliked` after `>=2s` dwell or `>=1` like), circular **Level Up** button locks liked pills and regenerates only unliked slots, and optional screenshot/image attach/paste/drop (compressed client-side, never saved).
+- **Feedback & UX:** minimal Like heart icon per card (unliked pills remain `neutral` — no implicit/default dislike), circular **Level Up** button locks liked pills and regenerates only unliked slots, and optional screenshot/image attach/paste/drop (compressed client-side, never saved).
 
 ## Run, Verify & Deploy
 - **Cloud app:** `https://akshitt.github.io/pyq-vault/`
