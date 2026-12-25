@@ -34,7 +34,7 @@ const AVAILABLE_MODELS = [
 ];
 
 const DEFAULT_MODEL = 'gemini-helium';
-const DEFAULT_DECISION_MODEL = 'gemini-decision-1';
+const DEFAULT_DECISION_MODEL = 'gemini-decision-2';
 const RSI_CANDIDATE_OVERFETCH = 4; // e.g., 6 needed -> generate 10 candidates
 const RSI_FAST_THRESHOLD = 3.8; // pills scoring >= 3.8 (out of 5) stream immediately!
 const RSI_DECISION_WEIGHTS_DATASET = {
